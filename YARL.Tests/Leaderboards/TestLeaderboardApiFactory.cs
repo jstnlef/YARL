@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +17,16 @@ public sealed class TestLeaderboardApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureServices(services =>
         {
+            // Match Native AOT so reflection cannot hide missing response metadata.
+            services.PostConfigure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options =>
+            {
+                var resolvers = options.SerializerOptions.TypeInfoResolverChain;
+                foreach (var resolver in resolvers.OfType<DefaultJsonTypeInfoResolver>().ToArray())
+                {
+                    resolvers.Remove(resolver);
+                }
+            });
+
             services.PostConfigure<ProviderMetadataOptions>(options =>
             {
                 options.DisplayName = "Test Official Provider";
