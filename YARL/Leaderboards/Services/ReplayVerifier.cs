@@ -63,7 +63,7 @@ internal sealed class ReplayVerifier(
         if (status != ReplayReadResult.Valid)
             return (null, "invalid_replay");
 
-        if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || !catalog.TryGetSong(hash, out _))
+        if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || !catalog.TryGetSong(hash, out var official))
             return (null, "unofficial_song");
         if (data.PlayerCount is < 1 or > 32 || data.PlayerCount != info.Stats.Length ||
             !double.IsFinite(info.ReplayLength) || info.ReplayLength is <= 0 or > 14400 ||
@@ -104,12 +104,22 @@ internal sealed class ReplayVerifier(
         SongChart chart;
         try
         {
-            if (_charts.Value is not { } charts || !charts.Entries.TryGetValue(info.SongChecksum, out var matches)
-                || matches.Count != 1 || matches[0].LoadChart() is not { } loadedChart)
-                return (null, "chart_unavailable");
-
-            chart = loadedChart;
+            if (official.LoadChart is { } load)
+            {
+                chart = load();
+            }
+            else if (_charts.Value is { } charts && charts.Entries.TryGetValue(info.SongChecksum, out var matches)
+                     && matches.Count == 1 && matches[0].LoadChart() is { } loadedChart)
+            {
+                chart = loadedChart;
+            }
+            else return (null, "chart_unavailable");
             results = ReplayAnalyzer.AnalyzeReplay(chart, info, data);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Cannot read catalog chart for {SongHash}", hash);
+            return (null, "chart_unavailable");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

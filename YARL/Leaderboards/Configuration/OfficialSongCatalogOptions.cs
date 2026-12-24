@@ -4,6 +4,8 @@ public sealed class OfficialSongCatalogOptions
 {
     public const string SectionName = "Leaderboards:OfficialSongCatalog";
 
+    public string[] ReleaseDirectories { get; set; } = [];
+
     public string? ChartDirectory { get; set; }
 
     public List<OfficialSongCatalogSongOptions> Songs { get; set; } = [];

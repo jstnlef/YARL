@@ -30,7 +30,10 @@ internal static class GetSongStatusEndpoint
                 IsOfficial: true,
                 SourceFamily: song.SourceFamily,
                 SubmissionAllowed: true,
-                ReasonCode: null);
+                ReasonCode: null,
+                ProfileId: song.ProfileId,
+                ReleaseId: song.ReleaseId,
+                ReleaseTag: song.ReleaseTag);
 
             return TypedResults.Ok(ApiEnvelope<SongStatusResponse>.Ok(knownSongResponse));
         }

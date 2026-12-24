@@ -18,6 +18,6 @@ public readonly partial record struct SongHash(string Value)
         return false;
     }
 
-    [GeneratedRegex("^[a-fA-F0-9]{40}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[a-fA-F0-9]{40}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex SongHashRegex();
 }

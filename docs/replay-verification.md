@@ -4,7 +4,7 @@ Use a trusted local YARG recording and a server-controlled song folder. The deve
 
 ## Run locally
 
-Use .NET 11 and a sibling YARG.Core checkout with Native AOT replay support (tested at `0d3373dd`). Override the path with `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` if necessary. Run from the YARL repository root.
+Use .NET 11 and a sibling YARG.Core checkout with chart-only ingestion (`feature/chart-only-ingestion`, based on Native AOT replay support at `f4b7976f`). Override the path with `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` if necessary. Run from the YARL repository root.
 
 ```sh
 dotnet test YARL.Tests
@@ -12,15 +12,13 @@ dotnet publish YARL -c Release -r osx-arm64 -p:PublishAot=true -o /tmp/yarl-nati
 cd /tmp/yarl-native
 export ASPNETCORE_ENVIRONMENT=Development
 export Leaderboards__EnableReplayVerification=true
-export Leaderboards__OfficialSongCatalog__ChartDirectory="/absolute/path/to/curated/songs"
-export Leaderboards__OfficialSongCatalog__Songs__0__SongHash="replace-with-the-40-digit-chart-hash"
-export Leaderboards__OfficialSongCatalog__Songs__0__DisplayName="Test Song"
+export Leaderboards__OfficialSongCatalog__ReleaseDirectories__0="/absolute/path/to/imported/release"
 ./YARL --urls http://127.0.0.1:5080
 ```
 
 Use your platform's runtime identifier. Pass `-p:PublishAot=true` explicitly so Core also targets .NET 11. The .NET Standard fallback can fail when loading MIDI in a native binary. Native compiler warnings are errors for this reason.
 
-The catalog directory must contain songs readable by Core's scanner, including the normal song files and metadata. Keep the directory immutable during a run. Restart after updating it. Only configured hashes with a matching scanned entry can be analyzed. The supplied example catalog entry is a placeholder. Use additional indexed entries for more songs.
+Import the [trusted release](official-catalog.md) before starting the server. The default catalog is empty. For isolated tests, `ChartDirectory` and an explicit `Songs` allowlist still support a local game library through Core's ordinary scanner.
 
 From another terminal, run
 

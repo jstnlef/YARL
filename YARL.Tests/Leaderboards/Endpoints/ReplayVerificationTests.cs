@@ -14,6 +14,7 @@ using YARG.Core.Input;
 using YARG.Core.Replays;
 using YARG.Core.Song;
 using YARG.Core.Song.Cache;
+using YARL.Leaderboards.Catalog;
 using YARL.Leaderboards.Configuration;
 using YARL.Leaderboards.Contracts;
 
@@ -154,6 +155,79 @@ public sealed class ReplayVerificationTests(TestLeaderboardApiFactory factory)
         Assert.Contains(error, await response.Content.ReadAsStringAsync(_token));
     }
 
+    private string WriteProfile(string title = "Test")
+    {
+        var file = Path.Combine(_root.FullName, "launcher.json");
+        File.WriteAllText(file, $$$"""
+            {
+              "uuid":"389c79a2-e69b-420c-b122-6ed365a76c7d", "type":"setlist",
+              "metadata":{"name":"Fixture","songs":[{"title":"{{{title}}}","artist":"Test Artist"}]},
+              "version":{"type":"embedded","version":{"uuid":"af35396a-9f37-4906-963f-662270a609fa","tag":"test-v1"}}
+            }
+            """);
+        return file;
+    }
+
+    [Fact]
+    public async Task ImportedReleaseSuppliesSongStatusAndReplayChartWithoutAudio()
+    {
+        var song = CreateSong();
+        var bytes = CreateReplay(song, 2, false, true);
+        var output = Path.Combine(_root.FullName, "release");
+        var release = OfficialRelease.Import(WriteProfile(), "yarn", _root.FullName, output);
+        var entry = Assert.Single(release.Songs);
+        Assert.Equal(song.Hash.ToString().ToLowerInvariant(), entry.SongHash);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(output, entry.SongHash)).Length);
+        File.Delete(Path.Combine(_root.FullName, "notes.chart"));
+        using var server = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Leaderboards:EnableReplayVerification", "true");
+            builder.ConfigureServices(services => services.PostConfigure<OfficialSongCatalogOptions>(options =>
+            {
+                options.Songs.Clear();
+                options.ReleaseDirectories = [output];
+            }));
+        });
+        using var client = server.CreateClient();
+        var status = await client.GetFromJsonAsync<ApiEnvelope<SongStatusResponse>>($"/songs/{entry.SongHash}/status", _token);
+        Assert.True(status!.Data.IsOfficial);
+        Assert.Equal("yarn", status.Data.SourceFamily);
+        Assert.Equal(release.ReleaseId, status.Data.ReleaseId);
+        using var response = await Upload(client, bytes);
+        response.EnsureSuccessStatusCode();
+        Assert.True((await response.Content.ReadFromJsonAsync<ApiEnvelope<ReplayVerification>>(_token))!.Data.ScoreVerified);
+
+        File.AppendAllText(Path.Combine(output, entry.SongHash, "song.ini"), "hopo_frequency = 11");
+        using var changed = await Upload(client, bytes);
+        Assert.Contains("chart_unavailable", await changed.Content.ReadAsStringAsync(_token));
+    }
+
+    [Fact]
+    public void ImportRejectsUnexpectedSongsAndNeverOverwritesARelease()
+    {
+        CreateSong();
+        var output = Path.Combine(_root.FullName, "release");
+        Assert.Throws<InvalidDataException>(() => OfficialRelease.Import(WriteProfile("Other"), "yarg", _root.FullName, output));
+        Assert.False(Directory.Exists(output));
+        OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output);
+        Assert.Throws<IOException>(() => OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output));
+        Assert.Single(OfficialRelease.Open(output));
+    }
+
+    [Theory]
+    [InlineData("song.ini")]
+    [InlineData("notes.chart")]
+    [InlineData("profile.json")]
+    public void ReleaseValidationRejectsChangedFiles(string name)
+    {
+        CreateSong();
+        var output = Path.Combine(_root.FullName, "release");
+        var release = OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output);
+        var folder = name == "profile.json" ? output : Path.Combine(output, release.Songs.Single().SongHash);
+        File.AppendAllText(Path.Combine(folder, name), " ");
+        Assert.Throws<InvalidDataException>(() => OfficialRelease.Open(output).ToArray());
+    }
+
     private WebApplicationFactory<Program> Configure(string hash) =>
         factory.WithWebHostBuilder(builder =>
         {
@@ -177,7 +251,7 @@ public sealed class ReplayVerificationTests(TestLeaderboardApiFactory factory)
     private SongEntry CreateSong()
     {
         var directory = _root.FullName;
-        File.WriteAllText(Path.Combine(directory, "song.ini"), "[song]\nname = Test\nsong_length = 5000\n");
+        File.WriteAllText(Path.Combine(directory, "song.ini"), "[song]\nname = Test\nartist = Test Artist\nsong_length = 5000\n");
         File.WriteAllBytes(Path.Combine(directory, "song.ogg"), []);
         File.WriteAllText(Path.Combine(directory, "notes.chart"), """
             [Song]

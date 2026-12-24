@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Options;
+using YARL.Leaderboards.Catalog;
 using YARL.Leaderboards.Configuration;
 using YARL.Leaderboards.Domain;
 
@@ -25,7 +26,18 @@ public sealed class InMemoryOfficialSongCatalog : IOfficialSongCatalog
                 throw new InvalidOperationException($"Configured official song '{song.SongHash}' is missing a source family.");
             }
 
-            songs[songHash.Value] = new OfficialSongCatalogEntry(songHash, song.DisplayName, song.SourceFamily);
+            songs.Add(songHash.Value, new OfficialSongCatalogEntry(songHash, song.DisplayName, song.SourceFamily));
+        }
+
+        var profiles = new HashSet<Guid>();
+        foreach (var directory in options.Value.ReleaseDirectories)
+        {
+            var entries = OfficialRelease.Open(directory).ToArray();
+            if (!profiles.Add(entries[0].ProfileId!.Value))
+                throw new InvalidDataException($"Multiple releases configured for profile {entries[0].ProfileId}.");
+            foreach (var entry in entries)
+                if (!songs.TryAdd(entry.SongHash.Value, entry))
+                    throw new InvalidDataException($"Duplicate official chart hash {entry.SongHash}.");
         }
 
         _songs = songs;
