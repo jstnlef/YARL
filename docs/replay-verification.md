@@ -1,10 +1,10 @@
 # Phase 0 replay verification
 
-Use a trusted local YARG recording and a server-controlled song folder. The development endpoint accepts one standard replay and returns an analysis. It does not create an account, claim a score, store the replay, deduplicate submissions or publish a ranking. The provider keeps advertising ranked uploads as disabled.
+Use trusted local recordings only. Keep the verifier on loopback and outside any reverse proxy. File size alone cannot bound allocations during decoding. These instructions are for a local comparison with gameplay.
 
 ## Run locally
 
-Use .NET 11 and a sibling YARG.Core checkout with chart-only ingestion, replay calibration and the unison fix (`c894c3a5` or a compatible descendant). Override the path with `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` if necessary. Run from the YARL repository root.
+Use .NET 11 and a sibling YARG.Core checkout matching the [Phase 0 baseline](phase-0.md) or a compatible descendant. Override the path with `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` if necessary. Run from the YARL repository root.
 
 ```sh
 dotnet test YARL.Tests
@@ -27,18 +27,12 @@ curl -F reqType=replayOnly -F 'replayFile=@/absolute/path/to/song.replay' \
   http://127.0.0.1:5080/replay/register
 ```
 
-## Interpret the result
+## Interpreting a result
 
-- Only the exact replay format and scoring engine versions of the linked Core build are accepted (currently 22 and 10). Both older and newer versions return HTTP 400 with `unsupported_replay_version` or `unsupported_engine_version` before chart lookup. No historical backfill is planned. Matching version fields alone cannot prove when a performance occurred.
-- HTTP 400 reports a malformed or unsupported submission, unknown song, unavailable chart or failed simulation. No chart files are accepted from the uploader.
-- HTTP 200 means analysis completed. Check `data.scoreVerified` for the result. Core's per-frame comparison, player summary scores, individual band bonuses and replay header must all agree with simulation. Slots follow replay order, including duplicate parts.
-- The [ranked eligibility policy](ranked-replay-eligibility.md) reports `replayEligibility` separately from the overall `eligibility`. Only a verified band passing all supported replay checks receives a normalized percentage.
-- The prototype limits files to 32 MiB, duration to four hours and rosters to 32 frames. It runs Core in-process. Use trusted files only, keep it on loopback and do not proxy it. A public service needs bounded parsing of internal record counts and isolated validation with resource limits.
+A successful request can still describe an ineligible performance. Use the [three policy questions](ranked-replay-eligibility.md#what-we-can-claim) when interpreting a result. An unavailable reference deserves its own investigation even if the raw score matches. A negative miss count once hid behind two identical band totals.
 
-## Band scores
+When diagnosing a band mismatch, keep three conventions in mind.
 
-YARG writes the sum of individual scores into the replay header. YARL checks `replayHeaderScore` against `calculatedPlayerTotal`, then adds the simulated `bandBonusScore` once to obtain `calculatedBandScore`, the score shown in gameplay. Each slot's `recordedBandBonus` must equal its `calculatedBandBonus` even if differences cancel across players. A coda bonus contributes to the player summary and simulated total but has no separate serialized frame field.
-
-For verified bands passing the supported settings checks, YARL simulates a default Expert bot for every slot at 100% speed with No Fail and 60 updates per second. It sorts slots by instrument and mode and keeps repeated parts. The pilot recomputes this reference per request. The uncapped `normalizedBandPercent` equals 100 times `calculatedBandScore` divided by `expertReferenceScore`. These fields are null for solo play, failed checks or an unavailable reference. No result grants ranking eligibility.
-
-In the two-guitar test each player earns 200 personal points and 100 bonus points. The header records 400, the band scores 600 and the Expert reference scores 700, yielding 85.71%.
+- A replay header represents the players' personal points. The gameplay total also includes shared bonuses. Comparing the header directly with the score screen creates a false mismatch.
+- A coda award contributes to personal points but has no separate serialized frame field. Check the player summary and the simulated total before blaming playback.
+- Unity has already adjusted the input timestamps for calibration. Applying the offset a second time can move a note across a shared Star Power activation. Use the [mixed-calibration cases](../experiments/UnityValidation/README.md) to distinguish a clock error from an arithmetic one.

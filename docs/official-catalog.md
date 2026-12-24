@@ -13,9 +13,9 @@ After [publishing YARL](replay-verification.md), run the following from its publ
 ./YARL catalog import /exports/profile.json yarg /exports/songs /catalog/official-2026-09-04-0
 ```
 
-The operator assigns the family (`yarg`, `yargdlc` or `yarn`). The INI source label never confers official status. Import requires a one-to-one artist and title match including spelling and case. Duplicate chart hashes, missing or ambiguous charts, invalid profiles and unparseable songs fail the whole import. A staging directory beside the destination is renamed after validation. Existing releases are never overwritten.
+Confirm the family with the release team. Treat a mismatch as a reason to reconcile the export with its profile. Editing the INI to force a match would invalidate that comparison.
 
-The directory contains the original profile, a sorted `catalog.json`, and a folder per Core song hash with only the chart and INI. Core computes the same chart identifier and uses the same parser settings as the game. SHA-256 digests also track byte changes to the profile, chart and INI. This catches parsing changes that do not change the song hash. Protect the release directory and its manifest from modification. Digests cannot authenticate their publisher.
+Protect the release directory and manifest together. Digests can reveal a changed chart or INI, but cannot establish who supplied them. Keep the INI even when the chart hash is unchanged because parser settings can affect the score.
 
 ## Activate and audit
 
@@ -26,4 +26,6 @@ export Leaderboards__OfficialSongCatalog__ReleaseDirectories__0=/catalog/officia
 ./YARL --urls http://127.0.0.1:5080
 ```
 
-Use indices 1, 2 and so on for additional packs. Startup validates every release and rejects duplicate profiles or chart hashes across packs. The server checks chart and INI digests again when loading a replay's chart. Verify the expected release with `GET /songs/{songHash}/status`. Switch directory paths and restart to deploy or roll back. Releases do not backfill scores.
+## First official rehearsal
+
+Choose a known chart and a chart outside the release. Confirm the expected release identity and exclusion, then verify a fresh Unity recording against the imported chart. Compare the per-player points, shared bonuses and reference with the same Core revision. Retain the verified release identity with the results. Switch to the prior directory and restart to exercise rollback when a prior release is available. Confirm the previous identities return before switching back.

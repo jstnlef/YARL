@@ -1,5 +1,7 @@
 # Band timing reproduction
 
+Historical diagnostic for the original timing failure. [Phase 0 findings](../../docs/phase-0.md) record the later results and their coverage limits.
+
 Run from this directory with .NET 11 and the sibling YARG.Core checkout.
 
 ```sh

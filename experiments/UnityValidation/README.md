@@ -1,6 +1,6 @@
 # Unity replay validation
 
-This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable Unity project copy with the YARG.Core submodule at replay v22 with the keyboard fixes (`9ea2944b` or a compatible descendant). Build the server against the same Core revision. No session recorder, controller, game audio, existing scores or official setlist are needed.
+This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable Unity project copy with the YARG.Core submodule at replay v22 with the keyboard fixes (`4abed90d` or a compatible descendant). Build the server against the same Core revision. No session recorder, controller, game audio, existing scores or official setlist are needed.
 
 ## Run on macOS
 

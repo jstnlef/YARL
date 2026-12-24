@@ -1,5 +1,7 @@
 # Band scoring experiment
 
+These results follow the revisions tested at the time. See the [final Phase 0 comparison](../../docs/phase-0.md) for the full library after the timing, unison, vocal and keyboard fixes.
+
 This standalone .NET 11 console project uses the sibling YARG.Core checkout. It has no connection to live standings. Run from this directory with a local MIDI fixture or song directories supported by Core's scanner.
 
 ```sh
@@ -117,7 +119,7 @@ for fps in 30 60 120 144; do
 done
 ```
 
-Core f4b7976f, .NET 11 Release. A local scan selected the first 32 hashes with all three Expert parts from an earlier solo sweep, plus The Odyssey, 7empest (2x Bass Pedal) and Senjutsu (Full Album). The album supported guitar only. All 171 ordered cases had the same score at all four rates and zero misses. The Odyssey (C60A15167064A8B569333A178AEDFAECC7ADEEE5) scored 1,260,269,150 guitar-first and 1,260,413,342 drums-first. The three-player GBD, BGD and DBG totals were 12,497,172, 12,498,572 and 12,498,548 at 60 Hz. Investigate unison grouping before caching a reference by sorted slots.
+Core f4b7976f, .NET 11 Release. A local scan selected the first 32 hashes with all three Expert parts from an earlier solo sweep, plus The Odyssey, 7empest (2x Bass Pedal) and Senjutsu (Full Album). The album supported guitar only. All 171 ordered cases had the same score at all four rates and zero misses. The Odyssey (C60A15167064A8B569333A178AEDFAECC7ADEEE5) scored 1,260,269,150 guitar-first and 1,260,413,342 drums-first. The three-player GBD, BGD and DBG totals were 12,497,172, 12,498,572 and 12,498,548 at 60 Hz. This finding led to the unison grouping correction in Core `fc74315f`.
 
 On the first 32 charts, 160 runs at 60 Hz had median setup and simulation time 63 ms and median cumulative managed allocations 53 MiB on the test Mac. These measurements include track cloning, exclude loading the chart and do not cover replay parsing or Unity rendering. Peak resident memory measured separately with macOS time across all rates was 162 MiB for one ordinary chart and 322 MiB for the full album.
 

@@ -1,6 +1,6 @@
 # Ranked session recording
 
-**Proposed design · Phase 0** · [Eligibility audit](ranked-replay-eligibility.md) · [Glossary](../GLOSSARY.md)
+**Deferred design.** The [official pilot](ranked-replay-eligibility.md) uses standard replays. Revisit this proposal only if the provider needs evidence of events missing from the final file. The design below describes that alternative, including its proposed tests. See the [glossary](../GLOSSARY.md) for terminology.
 
 Record one **attempt** per song play, regardless of network availability or provider choice. Keep its gameplay evidence with the replay. A provider decides whether it will rank that attempt and whom it can credit.
 
@@ -106,27 +106,7 @@ Start with a single live five-fret guitar slot on the guitar part, one approved 
 
 Allow ordinary pauses and fixed calibration in the prototype. Record actual rewinds and local invalidations. Treat No Fail set before play as a separate policy decision from changing it mid-song. Until the provider chooses limits for rewinds and No Fail, return an explicit unresolved finding for affected runs. Never infer a final policy from the local score database.
 
-For bands, allow multiple human players on the same instrument or chart part. This revises the May proposal’s unique-part rule. Preserve every slot, difficulty and input stream. Simulate the full lineup together so shared bonuses count exactly once. Duplicate instruments do not permit duplicate account claims or reuse of one replay frame for multiple slots. The loosest-preset classification still needs a preset ordering.
-
-The candidate ranking formula divides the band score by the default Expert bot score for the same song revision, ruleset and lineup, expressed as an uncapped percentage. Preserve multiplicity when sorting the reference slots by instrument, mode and part. Two guitars and a bass require a different reference from one guitar and a bass. The reference always uses Expert, even when the live difficulties differ. This lookup key does not split the song board. See the [band scoring experiment](../experiments/BandScoring/README.md).
-
-### Authenticated upload for official v1
-
-Official v1 accepts offline starts. Require a prior provider account link for each person seeking credit. At attempt start, privately freeze each slot’s local person, stable provider account ID and opted-in destinations. Keep credentials outside the recording and queue. An expired session can be renewed after play. Linking an account later cannot claim an earlier performance. A new recipient or changed roster requires new consent and must satisfy that provider’s start requirements. Do not retarget a queued result when somebody switches profiles or providers.
-
-For each destination, persist one request ID per attempt and requested competition, the exact final file reference, its full-file digest and the original slot claims. Resolve credentials at send time for those same accounts. Retry with the same request ID and bytes. Return the prior decision on an identical retry. Reject reuse with a different file or different claims. The official service authenticates at upload and derives the solo account from the authenticated identity. The original claim must match. On expiry or account mismatch, hold the request until the original account authenticates. Respect revoked consent. Never credit other band slots solely on the uploader’s authority.
-
-Keep ordinary imported replays analyzable. Only live completion creates an official submission. The queue supports both delayed first uploads and retries. Official v1 requires neither device signing nor advance server authorization. This trusts the client to preserve the original link. Authentication establishes who submitted the file and cannot prove who played it. Multiple providers can evaluate the same play independently.
-
-### Official v1 band attribution
-
-Fully linked bands and bands with guests compete on the same song board under the same scoring rules. At least one participating player must have a linked account at the start. An all-guest performance stays local.
-
-Freeze each human slot as a distinct linked account or an anonymous guest for that provider at start. Validate every slot and include all contributions and shared bonuses in the band score. Show guests by count. Only linked participants receive personal band history. No slot earns a solo rank from band play.
-
-Identify the competitor on that board by the sorted set of provider account IDs plus the guest count. Preserve the actual slot assignments for each attempt. Alice and Bob with one guest compete for the same best score even if they swap parts or bring a different guest next time. Adding a second guest or replacing the guest with a linked player creates a different competitor on the same board.
-
-Require authorization for every linked slot. If an account needs to sign in again, hold the whole submission. Never silently convert that slot to a guest or let a guest claim credit later.
+The [band comparison](ranked-replay-eligibility.md#band-comparison), [offline play](ranked-replay-eligibility.md#offline-play-and-ownership) and [band attribution](ranked-replay-eligibility.md#band-attribution) decisions apply independently of this recording proposal.
 
 ## Integration and acceptance tests
 
