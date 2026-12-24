@@ -1,5 +1,6 @@
 """Compare YARG's Unity gameplay scores with an isolated native YARL server."""
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -11,7 +12,8 @@ import urllib.request
 
 HERE = Path(__file__).resolve().parent
 CASES = ["solo", "band", "paused", "excessive-pauses", "calibrated-expired",
-         "calibrated", "mixed-calibration", "mixed-expired", "instruments"]
+         "calibrated", "mixed-calibration", "mixed-expired", "instruments",
+         "keys", "keys-miss", "pro-keys", "vocals", "harmonies", "harm2", "ensemble", "ensemble-expert"]
 
 
 def verify(url, folder):
@@ -25,15 +27,26 @@ def verify(url, folder):
     players = [[p["calculatedScore"], p["calculatedBandBonus"]] for p in result["players"]]
     denied = folder.name == "excessive-pauses"
     expected = "ineligible" if denied else "eligible"
+    reference = result["expertReferenceScore"]
+    percent = result["normalizedBandPercent"]
+    total = sum(map(sum, live))
+    if len(live) > 1 and not denied:
+        expected_reference = {"instruments": 750, "ensemble": 2860, "ensemble-expert": 2860}.get(folder.name, 700)
+        normalized = (reference == expected_reference and percent is not None
+                      and math.isclose(percent, 100 * total / expected_reference))
+    else:
+        normalized = reference is None and percent is None
     print(folder.name, "Unity", sum(map(sum, live)), "YARL", result["calculatedBandScore"],
-          "bonus", result["bandBonusScore"], result["replayEligibility"], flush=True)
+          "bonus", result["bandBonusScore"], "reference", reference, result["replayEligibility"], flush=True)
     if not (result["replayVersion"] == 22 and result["engineVersion"] == result["validatorEngineVersion"]
             and result["scoreVerified"] and players == live
-            and result["calculatedBandScore"] == sum(map(sum, live))
+            and result["calculatedBandScore"] == total
+            and result["bandBonusScore"] == sum(row[1] for row in live)
+            and result["replayHeaderScore"] == sum(row[0] for row in live)
             and result["replayEligibility"] == expected
             and result["eligibility"] == ("ineligible" if denied else "indeterminate")
             and ("excessive_pauses" in result["reasons"]) == denied
-            and (result["normalizedBandPercent"] is not None) == (len(live) > 1 and not denied)):
+            and normalized):
         print("  mismatch", live, players, result["reasons"], flush=True)
         return False
     return True
@@ -43,7 +56,7 @@ def main(executable, recordings):
     with tempfile.TemporaryDirectory() as temp:
         release = Path(temp) / "release"
         subprocess.run([executable, "catalog", "import", HERE / "profile.json", "yarg",
-                        HERE / "song", release], check=True)
+                        recordings / "charts", release], check=True)
         env = dict(os.environ, ASPNETCORE_ENVIRONMENT="Development",
                    Leaderboards__EnableReplayVerification="true",
                    Leaderboards__OfficialSongCatalog__ReleaseDirectories__0=str(release))
@@ -60,10 +73,13 @@ def main(executable, recordings):
                 if not match:
                     raise RuntimeError(log.read_text())
                 url = match.group(1)
-                song = json.loads((release / "catalog.json").read_text())["songs"][0]
-                with urllib.request.urlopen(f"{url}/songs/{song['songHash']}/status", timeout=10) as status:
-                    if json.load(status)["data"]["releaseTag"] != "unity-test-1":
-                        raise RuntimeError("Wrong catalog release")
+                songs = json.loads((release / "catalog.json").read_text())["songs"]
+                if len(songs) != 2:
+                    raise RuntimeError("Expected both Unity test charts")
+                for song in songs:
+                    with urllib.request.urlopen(f"{url}/songs/{song['songHash']}/status", timeout=10) as status:
+                        if json.load(status)["data"]["releaseTag"] != "unity-test-2":
+                            raise RuntimeError("Wrong catalog release")
                 failures = [case for case in CASES if not verify(url, recordings / case)]
                 if failures:
                     raise SystemExit("Validation failed: " + ", ".join(failures))

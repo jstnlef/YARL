@@ -7,7 +7,10 @@ using System.Runtime.Serialization;
 using NUnit.Framework;
 using UnityEngine;
 using YARG.Core;
+using YARG.Core.Audio;
 using YARG.Core.Chart;
+using YARG.Core.Engine.Keys.Engines;
+using YARG.Core.Engine.Vocals;
 using YARG.Core.Engine;
 using YARG.Core.Engine.Drums;
 using YARG.Core.Engine.Drums.Engines;
@@ -33,13 +36,25 @@ namespace YARG.Tests.EditMode
         [TestCase("mixed-calibration", 2, 60, 25, 0)]
         [TestCase("excessive-pauses", 2, 60, 0, 4)]
         [TestCase("mixed-expired", 2, 60, 25, 0)]
+        [TestCase("keys", 1, 30, 0, 0)]
+        [TestCase("keys-miss", 1, 60, 0, 0)]
+        [TestCase("pro-keys", 1, 144, 0, 0)]
+        [TestCase("vocals", 1, 60, 0, 0)]
+        [TestCase("harmonies", 1, 60, 0, 0)]
+        [TestCase("harm2", 1, 60, 0, 0)]
+        [TestCase("ensemble", 3, 120, 0, 0)]
+        [TestCase("ensemble-expert", 3, 60, 0, 0)]
         public void SaveGameplayReplay(string scenario, int count, int fps, int offsetMs, int pauses)
         {
             var mixed = scenario.StartsWith("mixed-", StringComparison.Ordinal);
+            var parts = scenario is "ensemble" or "ensemble-expert"
+                ? new[] { "keys", "pro-keys", "harmonies" }
+                : Enumerable.Repeat(scenario == "keys-miss" ? "keys" : scenario, count).ToArray();
+            bool extended = parts[0] is "keys" or "pro-keys" or "vocals" or "harmonies" or "harm2";
             var root = Environment.GetEnvironmentVariable("YARL_UNITY_OUTPUT");
             var folder = Directory.CreateDirectory(Path.Combine(root, scenario)).FullName;
             var song = CacheHandler.RunScan(false, Path.Combine(folder, "cache.bin"),
-                Path.Combine(folder, "bad.txt"), false, new List<string> { Path.Combine(root, "song") })
+                Path.Combine(folder, "bad.txt"), false, new List<string> { Path.Combine(root, "charts", extended ? "extended" : "song") })
                 .Entries.Single().Value.Single();
             var chart = song.LoadChart();
             using var settings = new TemporarySettings();
@@ -90,7 +105,49 @@ namespace YARG.Tests.EditMode
                     var solo = new[] {.05f,.1f,.2f,.35f,.65f,.95f};
                     Component player;
                     EngineManager.EngineContainer slot;
-                    if (scenario == "instruments" && i == 2)
+                    var part = parts[i];
+                    if (part is "keys" or "pro-keys")
+                    {
+                        profile.GameMode = GameMode.ProKeys;
+                        profile.CurrentInstrument = part == "keys" ? Instrument.Keys : Instrument.ProKeys;
+                        if (scenario == "ensemble" && part == "keys")
+                            profile.CurrentDifficulty = Difficulty.Hard;
+                        var keys = EnginePreset.Default.ProKeys.Create(
+                            new[] {.06f,.12f,.2f,.47f,.78f,1.15f}, solo, false);
+                        if (part == "keys")
+                        {
+                            var track = chart.Keys.GetDifficulty(profile.CurrentDifficulty).Clone();
+                            slot = engines.Register(new YargFiveLaneKeysEngine(track, chart.SyncTrack, keys, false),
+                                track, chart, RockMeterPreset.Normal);
+                            player = Add("YARG.Assets.Script.Gameplay.Player.FiveLaneKeysPlayer");
+                        }
+                        else
+                        {
+                            var track = chart.ProKeys.GetDifficulty(profile.CurrentDifficulty).Clone();
+                            Assert.That(track.Notes.Last().IsGlissando, Is.True);
+                            slot = engines.Register(new YargProKeysEngine(track, chart.SyncTrack, keys, false),
+                                track, chart, RockMeterPreset.Normal);
+                            player = Add("YARG.Gameplay.Player.ProKeysPlayer");
+                        }
+                    }
+                    else if (part is "vocals" or "harmonies" or "harm2")
+                    {
+                        profile.GameMode = GameMode.Vocals;
+                        profile.CurrentInstrument = Instrument.PartyVocals;
+                        if (scenario == "ensemble") profile.CurrentDifficulty = Difficulty.Medium;
+                        var selection = part == "vocals" ? VocalChartSelection.Solo :
+                            part == "harm2" ? VocalChartSelection.Harm2 : VocalChartSelection.Harmonies;
+                        var session = new VocalSessionDefinition(selection, selection, part == "harmonies" ? 2 : 1);
+                        SetMember(person, "VocalSession", session);
+                        var parameters = EnginePreset.Default.Vocals.Create(
+                            new[] {.05f,.11f,.19f,.46f,.77f,1.06f}, solo, profile.CurrentDifficulty,
+                            MicDevice.UPDATES_PER_SECOND, true, session.MicCount, session.SourceInstrument);
+                        var vocal = VocalEngineFactory.Create(chart, profile, session, parameters, VocalEngineConsumer.Gameplay);
+                        slot = engines.Register(vocal.Engine, vocal.RegistrationTrack, vocal.RegistrationIndex,
+                            chart, RockMeterPreset.Normal);
+                        player = Add("YARG.Gameplay.Player.VocalsPlayer");
+                    }
+                    else if (scenario == "instruments" && i == 2)
                     {
                         profile.GameMode = GameMode.FourLaneDrums;
                         profile.CurrentInstrument = Instrument.ProDrums;
@@ -121,7 +178,8 @@ namespace YARG.Tests.EditMode
                     slot.BaseEngine.SetSpeed(1);
                     SetMember(player, "GameManager", manager);
                     SetMember(player, "Player", person);
-                    SetMember(player, "TrackView", Add("YARG.Gameplay.HUD.TrackView"));
+                    if (profile.GameMode != GameMode.Vocals)
+                        SetMember(player, "TrackView", Add("YARG.Gameplay.HUD.TrackView"));
                     SetMember(player, "Engine", slot.BaseEngine);
                     SetMember(player, "EngineContainer", slot);
                     SetMember(player, "EngineParams", slot.BaseEngine.BaseParameters);
@@ -130,7 +188,7 @@ namespace YARG.Tests.EditMode
                 }
 
                 engines.InitializeHappiness(true);
-                var inputs = new[]
+                var guitar = new[]
                 {
                     GameInput.Create(.95, GuitarAction.Fret1, true),
                     GameInput.Create(1, GuitarAction.StrumDown, true),
@@ -141,20 +199,17 @@ namespace YARG.Tests.EditMode
                     GameInput.Create(3, GuitarAction.StrumDown, true)
                 };
                 int duration = scenario.EndsWith("-expired", StringComparison.Ordinal) ? 16 : 5;
-                int next = 0;
+                var inputs = parts.Select((part, i) => InputsFor(part, i, guitar).ToArray()).ToArray();
+                if (scenario == "keys-miss")
+                    inputs[0] = inputs[0].Where(input => input.Time < 3).ToArray();
+                var next = new int[count];
                 for (int tick = -fps; tick <= duration * fps; tick++)
                 {
                     double time = (double) tick / fps;
-                    while (next < inputs.Length && inputs[next].Time <= time)
+                    for (int i = 0; i < count; i++)
                     {
-                        for (int i = 0; i < count; i++)
-                        {
-                            if (scenario != "instruments" || i != 2)
-                                Call(players[i], "OnGameInput", inputs[next]);
-                            else if (next == 1 || next == 3 || next == 6)
-                                Call(players[i], "OnGameInput", GameInput.Create(inputs[next].Time, DrumsAction.RedDrum, 1f));
-                        }
-                        next++;
+                        while (next[i] < inputs[i].Length && inputs[i][next[i]].Time <= time)
+                            Call(players[i], "OnGameInput", inputs[i][next[i]++]);
                     }
                     Call(manager, "AwardUnisonBonuses", time);
                     foreach (var player in players) Call(player, "UpdateEngine", time);
@@ -162,7 +217,28 @@ namespace YARG.Tests.EditMode
 
                 var scores = players.Cast<object>().Select(p => (int) GetMember(p, "Score")).ToArray();
                 var bonuses = players.Cast<object>().Select(p => (int) GetMember(p, "BandBonusScore")).ToArray();
-                if (scenario == "instruments")
+                if (extended)
+                {
+                    var expected = scenario switch
+                    {
+                        "keys" => new[] { 500 },
+                        "keys-miss" => new[] { 100 },
+                        "pro-keys" => new[] { 360 },
+                        "ensemble" => new[] { 500, 360, 800 },
+                        "ensemble-expert" => new[] { 500, 360, 2000 },
+                        _ => new[] { 2000 }
+                    };
+                    Assert.That(scores, Is.EqualTo(expected));
+                    Assert.That(bonuses, Is.All.Zero);
+                    if (parts[0] == "keys")
+                    {
+                        var stats = engines.Engines.First().BaseEngine.BaseStats;
+                        bool missed = scenario == "keys-miss";
+                        Assert.That(stats.CodaBonuses, Is.EqualTo(missed ? 0 : 300));
+                        Assert.That(stats.NotesMissed, Is.EqualTo(missed ? 2 : 0));
+                    }
+                }
+                else if (scenario == "instruments")
                 {
                     Assert.That(scores, Is.EqualTo(new[] { 200, 150, 180 }));
                     Assert.That(bonuses, Is.EqualTo(new[] { 0, 50, 60 }));
@@ -183,6 +259,15 @@ namespace YARG.Tests.EditMode
                 {
                     var person = GetMember(players[i], "Player");
                     var live = (YargProfile) GetMember(person, "Profile");
+                    if (live.GameMode == GameMode.Vocals)
+                    {
+                        var session = (VocalSessionDefinition) GetMember(person, "VocalSession");
+                        var saved = VocalReplaySessionResolver.Resolve(chart, info, data.Frames[i]);
+                        Assert.That(saved.EffectiveSelection, Is.EqualTo(session.EffectiveSelection));
+                        Assert.That(saved.MicCount, Is.EqualTo(session.MicCount));
+                    }
+                    Assert.That(data.Frames[i].Profile.CurrentDifficulty, Is.EqualTo(live.CurrentDifficulty));
+                    Assert.That(data.Frames[i].Profile.CurrentInstrument, Is.EqualTo(live.CurrentInstrument));
                     Assert.That(data.Frames[i].Profile.InputCalibrationMilliseconds, Is.EqualTo(live.InputCalibrationMilliseconds));
                 }
                 foreach (int rate in new[] { 30, 60, 120, 144 })
@@ -201,6 +286,46 @@ namespace YARG.Tests.EditMode
             {
                 foreach (var player in players) SetMember(player, "GameManager", null);
                 UnityEngine.Object.DestroyImmediate(host);
+            }
+        }
+
+        private static IEnumerable<GameInput> InputsFor(string part, int index, GameInput[] guitar)
+        {
+            if (part == "keys")
+            {
+                foreach (int time in new[] { 1, 2, 3 })
+                {
+                    yield return GameInput.Create(time, ProKeysAction.GreenKey, true);
+                    yield return GameInput.Create(time, ProKeysAction.RedKey, true);
+                    yield return GameInput.Create(time + .1, ProKeysAction.GreenKey, false);
+                    yield return GameInput.Create(time + .1, ProKeysAction.RedKey, false);
+                }
+            }
+            else if (part == "pro-keys")
+            {
+                yield return GameInput.Create(1, ProKeysAction.Key1, true);
+                yield return GameInput.Create(1.1, ProKeysAction.Key1, false);
+                yield return GameInput.Create(3, ProKeysAction.Key8, true);
+                yield return GameInput.Create(3.1, ProKeysAction.Key8, false);
+            }
+            else if (part is "vocals" or "harmonies" or "harm2")
+            {
+                for (int tick = 60; tick < 165; tick++)
+                {
+                    if (tick < 105 && part != "harm2")
+                        yield return new GameInput(tick / 60d, PartyVocalsInput.Pack(0, VocalsAction.Pitch), 60f);
+                    if (tick >= 120 && part != "vocals")
+                        yield return new GameInput(tick / 60d, PartyVocalsInput.Pack(part == "harm2" ? 0 : 1, VocalsAction.Pitch), 60f);
+                }
+            }
+            else if (part == "instruments" && index == 2)
+            {
+                foreach (int time in new[] { 1, 2, 3 })
+                    yield return GameInput.Create(time, DrumsAction.RedDrum, 1f);
+            }
+            else
+            {
+                foreach (var input in guitar) yield return input;
             }
         }
     }

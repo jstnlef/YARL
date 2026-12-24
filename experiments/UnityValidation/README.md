@@ -1,17 +1,16 @@
 # Unity replay validation
 
-This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable Unity project copy with the YARG.Core submodule at replay v22 with the unison fix (`c894c3a5` or later). Build the server against the same Core revision. No session recorder, controller, game audio, existing scores or official setlist are needed.
+This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable Unity project copy with the YARG.Core submodule at replay v22 with the keyboard fixes (`9ea2944b` or a compatible descendant). Build the server against the same Core revision. No session recorder, controller, game audio, existing scores or official setlist are needed.
 
 ## Run on macOS
 
-From this directory, set `project` to the absolute path of the disposable YARG copy. Use a fresh output folder each run. The empty audio marker only satisfies the Unity library scanner. The server imports the chart and INI directly from this experiment.
+From this directory, set `project` to the absolute path of the disposable YARG copy. Use a fresh output folder each run. The preparation script stages both charts under the output directory. Empty audio markers satisfy the Unity library scanner. The server imports only the charts and INI files from the same directory.
 
 ```sh
 set -e
 project=/absolute/path/to/disposable/YARG
 export YARL_UNITY_OUTPUT="$(mktemp -d)"
-cp -R song "$YARL_UNITY_OUTPUT/"
-touch "$YARL_UNITY_OUTPUT/song/song.ogg"
+python3 prepare.py "$YARL_UNITY_OUTPUT"
 cp UnityReplayTests.cs "$project/Assets/Tests/EditMode/"
 /Applications/Unity/Hub/Editor/6000.3.5f2/Unity.app/Contents/MacOS/Unity \
   -batchmode -nographics -projectPath "$project" -runTests -testPlatform EditMode \
@@ -21,12 +20,19 @@ dotnet publish ../../YARL -c Release -r osx-arm64 -p:PublishAot=true -o "$YARL_U
 python3 verify.py "$YARL_UNITY_OUTPUT/server/YARL" "$YARL_UNITY_OUTPUT"
 ```
 
-The driver waits for a loopback address, checks the test catalog release, sends each saved replay as multipart data and compares each player's points and bonus, the band score, replay eligibility, overall eligibility and normalization availability. Any mismatch makes the driver exit nonzero. The synthetic profile is only for this isolated test.
+The driver waits for a loopback address, checks the test catalog release, sends each saved replay as multipart data and compares each player's points and bonus, the band score, replay eligibility, overall eligibility and the exact Expert reference and normalized percentage. Any mismatch makes the driver exit nonzero. The synthetic profile is only for this isolated test.
 
 ## Coverage and limits
 
-The test injects timed guitar and drum inputs through `BasePlayer.OnGameInput` on inactive Unity objects. It calls the unison handler and player engine updates directly, samples the same player score and bonus properties used by gameplay, then calls `GameManager.SaveReplay`. Each case uses fresh engines. The instruments case pairs five-fret guitar with native six-fret guitar and Pro Drums. It checks individual points (200, 150, 180) and bonuses (0, 50, 60) for a total of 640. Other band cases use duplicate guitar parts. Pause records are supplied directly. No hardware input, scene transitions, pause UI, audio synchronization or local database writes are exercised.
+The test injects timed guitar, drum, keyboard and vocal inputs through `BasePlayer.OnGameInput` on inactive Unity objects. It calls the unison handler and player engine updates directly, samples the same player score and bonus properties used by gameplay, then calls `GameManager.SaveReplay`. Each case uses fresh engines. The instruments case pairs five-fret guitar with native six-fret guitar and Pro Drums. It checks individual points (200, 150, 180) and bonuses (0, 50, 60) for a total of 640. The calibration and pause cases use duplicate guitar parts. Pause records are supplied directly. No hardware input, scene transitions, pause UI, audio synchronization or local database writes are exercised.
+
+The second chart uses gameplay markers for five-lane Keys, Pro Keys and unpitched vocal phrases. It adds eight cases to the original nine.
+
+- Five-lane Keys hits a chord during the Big Rock Ending and another in the finale. Completing the finale scores 500 including a 300-point coda bonus. Skipping the finale scores 100 and forfeits the bonus.
+- Pro Keys ends with a glissando chord resolved by one press. The band reference also runs the bot through this chord.
+- Solo vocals, two-microphone harmonies and a single microphone selecting HARM2 each score 2,000. The test checks the saved selection and microphone count.
+- The mixed band combines Hard Keys, Expert Pro Keys and Medium harmonies. Its 1,660 points normalize against the same 2,860-point reference as the all-Expert control. The control changes only difficulty and the live update rate.
 
 The Unity tests assert that the decoded v22 frames retain each player’s signed input calibration, then run ReplayAnalyzer directly on those frames at 30, 60, 120 and 144 FPS. No values are patched after loading. The HTTP check always uses the original Unity file. A passing Unity suite alone does not establish server parity.
 
-The last note is at 3 seconds. In mixed runs both players activate Star Power at 2.99 seconds of input time. One has 25 ms input calibration, the other has zero. The calibrated player's last input is stored at 2.975 seconds. Without the per-player offset, replay analysis places it before the other player's activation. The extended cases let Star Power expire to separate timing statistics at song end from points awarded at the last note.
+In the mixed-calibration guitar cases the last note is at 3 seconds and both players activate Star Power at 2.99 seconds of input time. One has 25 ms input calibration, the other has zero. The calibrated player's last input is stored at 2.975 seconds. Without the per-player offset, replay analysis places it before the other player's activation. The extended cases let Star Power expire to separate timing statistics at song end from points awarded at the last note.

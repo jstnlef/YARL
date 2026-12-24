@@ -3,10 +3,10 @@
   "uuid": "f27c560c-36f0-4bbe-bc0b-117db080e23d",
   "metadata": {
     "name": "Local Unity validation only",
-    "songs": [{"artist": "Test Artist", "title": "Test"}]
+    "songs": [{"artist": "Test Artist", "title": "Test"}, {"artist": "Test Artist", "title": "Extended"}]
   },
   "version": {
     "type": "embedded",
-    "version": {"uuid": "91a6dfc6-b249-4d66-b834-c71a00962ae9", "tag": "unity-test-1"}
+    "version": {"uuid": "91a6dfc6-b249-4d66-b834-c71a00962ae9", "tag": "unity-test-2"}
   }
 }
