@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using YARG.Core.Chart;
 using YARG.Core.Replays;
 using YARG.Core.Replays.Analyzer;
@@ -10,28 +9,28 @@ internal sealed class ReplayVerifier(
     SongCatalog catalog,
     ILogger<ReplayVerifier> logger)
 {
+    internal const int MaxReplayBytes = 32 * 1024 * 1024;
+    private static readonly ReplayReadOptions ReadOptions = new()
+    {
+        RequireCurrentVersions = true,
+        SkipVisualPresets = true,
+        Limits = new ReplayReadLimits
+        {
+            MaxFileBytes = MaxReplayBytes,
+            MaxHeaderBytes = 1024 * 1024,
+            MaxStringBytes = 1024 * 1024,
+            MaxPlayers = 32,
+            MaxPresetsPerType = 32,
+            MaxPauses = 16_384,
+            MaxInputs = 2_000_000,
+        }
+    };
+
     public (ReplayVerification? Result, string? Error) Verify(string path)
     {
-        // ReplayIO allocates the declared header before checking its checksum.
-        using (var file = File.OpenRead(path))
-        {
-            // The first two header fields identify the format and scoring engine.
-            // Reject incompatible files before Core attempts to decode version-specific data.
-            const int headerOffset = 32;
-            Span<byte> prefix = stackalloc byte[headerOffset + 2 * sizeof(int)];
-            if (file.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false) != prefix.Length ||
-                !prefix[..8].SequenceEqual("YAREPLAY"u8)) return (null, "invalid_replay");
-            var headerSize = BinaryPrimitives.ReadInt32LittleEndian(prefix[28..]);
-            if (headerSize < 2 * sizeof(int) || headerSize >= file.Length - headerOffset)
-                return (null, "invalid_replay");
-            var header = prefix[headerOffset..];
-            if (BinaryPrimitives.ReadInt32LittleEndian(header) != ReplayIO.REPLAY_VERSIONS.CURRENT)
-                return (null, "unsupported_replay_version");
-            if (BinaryPrimitives.ReadInt32LittleEndian(header[sizeof(int)..]) != ReplayIO.ENGINE_VERSION)
-                return (null, "unsupported_engine_version");
-        }
-
-        var (status, info, data) = ReplayIO.TryDeserialize(path, default);
+        var (status, info, data) = ReplayIO.TryDeserialize(path, ReadOptions);
+        if (status == ReplayReadResult.InvalidEngineVersion)
+            return (null, "unsupported_engine_version");
         if (status is ReplayReadResult.InvalidVersion or ReplayReadResult.MetadataOnly)
             return (null, "unsupported_replay_version");
         if (status != ReplayReadResult.Valid)
@@ -39,7 +38,7 @@ internal sealed class ReplayVerifier(
 
         if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || catalog.Describe(hash) is null)
             return (null, "unofficial_song");
-        if (data.PlayerCount is < 1 or > 32 || data.PlayerCount != info.Stats.Length ||
+        if (data.PlayerCount < 1 || data.PlayerCount != info.Stats.Length ||
             !double.IsFinite(info.ReplayLength) || info.ReplayLength is <= 0 or > 14400 ||
             !float.IsFinite(info.SongSpeed) || info.SongSpeed <= 0)
             return (null, "invalid_replay");

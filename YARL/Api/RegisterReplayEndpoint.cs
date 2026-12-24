@@ -5,7 +5,7 @@ namespace YARL.Api;
 
 internal static class RegisterReplayEndpoint
 {
-    private const int MaxBytes = 32 * 1024 * 1024;
+    private const int MaxBytes = ReplayVerifier.MaxReplayBytes;
 
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapPost("/replay/register", Handle)

@@ -118,6 +118,19 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
     }
 
     [Theory]
+    [InlineData(32, "unofficial_song")]
+    [InlineData(33, "invalid_replay")]
+    public async Task EnforcesPlayerLimitBeforeCatalogLookup(int players, string error)
+    {
+        var bytes = CreateReplay(CreateSong(), players, false);
+        using var server = Configure(TestApiFactory.UnknownSongHash);
+        using var client = server.CreateClient();
+        using var response = await Upload(client, bytes);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(error, await response.Content.ReadAsStringAsync(_token));
+    }
+
+    [Theory]
     [InlineData(-1, 0, "unsupported_replay_version")]
     [InlineData(1, 0, "unsupported_replay_version")]
     [InlineData(0, -1, "unsupported_engine_version")]
