@@ -1,45 +1,32 @@
-using YARL.Infrastructure.Serialization;
-using YARL.Leaderboards;
-using YARL.Leaderboards.Endpoints;
-using YARL.Leaderboards.Catalog;
-using YARL.Leaderboards.Services;
+using YARL.Api;
+using YARL.Catalog;
+using YARL.Cli;
+using YARL.Provider;
+using YARL.Verification;
 
 if (args is ["catalog", ..])
 {
-    try
-    {
-        if (args is ["catalog", "import", var profile, var family, var source, var destination])
-        {
-            var release = OfficialRelease.Import(profile, family, source, destination);
-            Console.WriteLine($"Imported {release.Songs.Length} songs from {release.Tag} ({release.ReleaseId}).");
-        }
-        else if (args is ["catalog", "inspect", var file])
-        {
-            var setlist = OfficialRelease.ReadProfile(file);
-            Console.WriteLine($"{setlist.Metadata.Name} ({setlist.Uuid})");
-            Console.WriteLine($"{setlist.Version.Version.Tag} ({setlist.Version.Version.Uuid}), {setlist.Metadata.Songs.Length} songs");
-        }
-        else
-        {
-            throw new ArgumentException("Usage: YARL catalog inspect PROFILE or YARL catalog import PROFILE FAMILY SOURCE DESTINATION");
-        }
-    }
-    catch (Exception error) when (error is not OutOfMemoryException)
-    {
-        Console.Error.WriteLine(error.Message);
-        Environment.ExitCode = 1;
-    }
+    CatalogCommands.Run(args);
     return;
 }
 
 var builder = WebApplication.CreateSlimBuilder(args);
 
-builder.Services.ConfigureYarlJson();
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.TypeInfoResolverChain.Insert(0, ApiJsonContext.Default));
 builder.Services.AddOpenApi();
-builder.Services.AddLeaderboards(builder.Configuration);
+builder.Services.AddProvider(builder.Configuration);
+builder.Services.AddOptions<OfficialSongCatalogOptions>()
+    .Bind(builder.Configuration.GetSection(OfficialSongCatalogOptions.SectionName));
+builder.Services.AddSingleton<SongCatalog>();
+builder.Services.AddSingleton<ReplayVerifier>();
 
 var app = builder.Build();
-_ = app.Services.GetRequiredService<IOfficialSongCatalog>();
+// Validate the activated releases before serving requests.
+_ = app.Services.GetRequiredService<SongCatalog>();
+
+GetProviderInfoEndpoint.Map(app.MapGroup("/provider"));
+GetSongStatusEndpoint.Map(app.MapGroup("/songs"));
 
 if (app.Environment.IsDevelopment())
 {
@@ -50,8 +37,6 @@ if (app.Environment.IsDevelopment())
         RegisterReplayEndpoint.Map(app);
     }
 }
-
-app.MapLeaderboards();
 
 app.Run();
 
