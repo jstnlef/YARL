@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using YARL.Leaderboards.Configuration;
 using YARL.Leaderboards.Contracts;
 using YARL.Leaderboards.Domain;
 using YARL.Leaderboards.Services;
@@ -14,7 +15,8 @@ internal static class GetSongStatusEndpoint
 
     private static Results<Ok<ApiEnvelope<SongStatusResponse>>, ValidationProblem> Handle(
         string songHash,
-        IOfficialSongCatalog catalog)
+        IOfficialSongCatalog catalog,
+        IOptions<ProviderMetadataOptions> provider)
     {
         if (!SongHash.TryParse(songHash, out var parsedSongHash))
         {
@@ -24,26 +26,26 @@ internal static class GetSongStatusEndpoint
             });
         }
 
-        if (catalog.TryGetSong(parsedSongHash, out var song))
+        catalog.TryGetSong(parsedSongHash, out var song);
+        var capabilities = provider.Value.Capabilities;
+        var reason = song switch
         {
-            var knownSongResponse = new SongStatusResponse(
-                IsOfficial: true,
-                SourceFamily: song.SourceFamily,
-                SubmissionAllowed: true,
-                ReasonCode: null,
-                ProfileId: song.ProfileId,
-                ReleaseId: song.ReleaseId,
-                ReleaseTag: song.ReleaseTag);
+            null => "not_in_official_catalog",
+            _ when !capabilities.SupportsOfficialSongs => "official_songs_unsupported",
+            _ when !capabilities.SupportsReplayUpload => "replay_upload_disabled",
+            _ => null
+        };
 
-            return TypedResults.Ok(ApiEnvelope<SongStatusResponse>.Ok(knownSongResponse));
-        }
+        var status = new SongStatusResponse(
+            IsOfficial: song is not null,
+            SourceFamily: song?.SourceFamily,
+            SongEligible: song is not null && capabilities.SupportsOfficialSongs,
+            SubmissionAllowed: reason is null,
+            ReasonCode: reason,
+            ProfileId: song?.ProfileId,
+            ReleaseId: song?.ReleaseId,
+            ReleaseTag: song?.ReleaseTag);
 
-        var unknownSongResponse = new SongStatusResponse(
-            IsOfficial: false,
-            SourceFamily: null,
-            SubmissionAllowed: false,
-            ReasonCode: "not_in_official_catalog");
-
-        return TypedResults.Ok(ApiEnvelope<SongStatusResponse>.Ok(unknownSongResponse));
+        return TypedResults.Ok(ApiEnvelope<SongStatusResponse>.Ok(status));
     }
 }

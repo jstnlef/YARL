@@ -11,7 +11,7 @@ Phase 0 proved that the game and the provider can agree on points. It also expos
 
 | Decision | Pressure in the current design | Proposed owner |
 | --- | --- | --- |
-| Can this destination accept a score now? | A known chart can report `submissionAllowed: true` while the provider advertises uploads as disabled. A client can plausibly interpret either answer as authoritative. | Host, combining provider availability with chart policy |
+| Can this destination accept a score now? | A client should still show an official chart and its standings during an upload suspension. | Host, combining provider availability with chart policy |
 | Which chart did this performance use? | The answer depends on whether the server has a release export or a development library. Verification has to understand both storage arrangements. | Catalog |
 | Can the performance be reproduced and compared? | Adding a gameplay mode requires coordinating default settings, completion checks, recorded playback and a separate Expert simulation. | Verification, with gameplay mechanics in Core |
 | Who can claim it, and what changes on retry? | Offline play, guests and provider switching give one file several possible claim histories. The existing prototype can settle none of them. | Future Standings |
@@ -26,7 +26,11 @@ For the next iteration, group work by the decision that changes together. Keep r
 
 ### Host and provider contract
 
-Resolve the contradictory status example before freezing a client contract. Prefer explicit answers for chart eligibility and provider availability. If retaining the existing field for compatibility, specify whether it is chart-only and require the client to apply the provider gate. The public upload decision also needs account authorization. A private analysis route must never enable the game's Submit action.
+**Decision after review.** Preserve the existing submission flag as a conservative answer for older clients. Give newer clients a separate song eligibility signal so they can distinguish an unsupported song from a provider that has paused uploads. When both apply, explain the song restriction first. Waiting for uploads to resume cannot fix an unsupported song.
+
+Treat capability settings as operator choices within the features available in this build. Reject an impossible claim at startup so the operator sees the mistake before a client queues work. When a public submission handler arrives, tie its registration and advertised availability to the same decision.
+
+This is a destination check before sign-in. A positive answer cannot authorize a person, validate a performance or guarantee that the provider will still accept uploads when the request arrives. Private replay analysis must never enable the game's Submit action.
 
 Keep the YARGSpy-compatible upload shape at the HTTP edge. A request for analysis, a valid analysis reporting an ineligible performance, and an infrastructure failure need different client behavior. A chart missing from an official release merits operator attention. An unofficial song merits a local-only explanation. Retrying an identical malformed file helps neither. Settle a stable set of reasons and retry semantics before adding clients. Keep the website on the same read contract.
 
@@ -70,7 +74,7 @@ A single database can initially serve both standings and personal summaries. Add
 
 | Reviewable change | Evidence to preserve |
 | --- | --- |
-| Agree on provider and song status semantics. | A known song on a disabled provider still supports browsing. The client cannot submit it. |
+| Provider and song status semantics (decided). | A known song on a disabled provider still supports browsing. The client cannot submit it. |
 | Move chart resolution behind Catalog. | Release tampering fails closed. An ambiguous local match stays unresolved. Status reads do not parse charts on demand. |
 | Introduce the assessment outcome and slot description. | Preserve the Unity comparisons, the known coda regression, all current reason distinctions and mixed-difficulty reference equality. |
 | Before accepting untrusted files, bound decoding and isolate simulation. | An oversized declaration, worker crash or timeout leaves the web host responsive and produces no credited score. |

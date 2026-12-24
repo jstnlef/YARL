@@ -73,13 +73,27 @@ def main(executable, recordings):
                 if not match:
                     raise RuntimeError(log.read_text())
                 url = match.group(1)
+                with urllib.request.urlopen(f"{url}/provider/info", timeout=10) as response:
+                    capabilities = json.load(response)["data"]["capabilities"]
+                    if any(capabilities[key] for key in ("supportsReplayUpload", "supportsCustomSongs",
+                                                         "supportsAccountRegistration")):
+                        raise RuntimeError(f"Unexpected public capabilities: {capabilities}")
+                with urllib.request.urlopen(f"{url}/songs/{'0' * 40}/status", timeout=10) as response:
+                    unknown = json.load(response)["data"]
+                    if (unknown["isOfficial"] or unknown["songEligible"] or unknown["submissionAllowed"]
+                            or unknown["reasonCode"] != "not_in_official_catalog"):
+                        raise RuntimeError(f"Unexpected unknown song status: {unknown}")
                 songs = json.loads((release / "catalog.json").read_text())["songs"]
                 if len(songs) != 2:
                     raise RuntimeError("Expected both Unity test charts")
                 for song in songs:
                     with urllib.request.urlopen(f"{url}/songs/{song['songHash']}/status", timeout=10) as status:
-                        if json.load(status)["data"]["releaseTag"] != "unity-test-2":
+                        data = json.load(status)["data"]
+                        if data["releaseTag"] != "unity-test-2":
                             raise RuntimeError("Wrong catalog release")
+                        if not (data["isOfficial"] and data["songEligible"] and not data["submissionAllowed"]
+                                and data["reasonCode"] == "replay_upload_disabled"):
+                            raise RuntimeError(f"Unexpected ranked submission status: {data}")
                 failures = [case for case in CASES if not verify(url, recordings / case)]
                 if failures:
                     raise SystemExit("Validation failed: " + ", ".join(failures))

@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using YARL.Leaderboards.Configuration;
 using YARL.Leaderboards.Contracts;
 using YARL.Tests.Leaderboards;
 
@@ -27,42 +30,63 @@ public class LeaderboardEndpointsTests(TestLeaderboardApiFactory factory) : ICla
         Assert.True(payload.Data.Capabilities.SupportsOfficialSongs);
         Assert.False(payload.Data.Capabilities.SupportsCustomSongs);
         Assert.True(payload.Data.Capabilities.SupportsBand);
+        Assert.False(payload.Data.Capabilities.SupportsReplayUpload);
+        Assert.False(payload.Data.Capabilities.SupportsAccountRegistration);
     }
 
-    [Fact]
-    public async Task GetSongStatus_ForKnownSong_ReturnsOfficialSubmissionAllowed()
+    [Theory]
+    [InlineData(nameof(ProviderCapabilities.SupportsCustomSongs))]
+    [InlineData(nameof(ProviderCapabilities.SupportsReplayUpload))]
+    [InlineData(nameof(ProviderCapabilities.SupportsAccountRegistration))]
+    public void Startup_RejectsUnavailableCapability(string capability)
     {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var response = await _client.GetAsync($"/songs/{TestLeaderboardApiFactory.KnownSongHash}/status", cancellationToken);
+        using var server = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting($"{ProviderMetadataOptions.SectionName}:Capabilities:{capability}", "true"));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        var payload = await response.Content.ReadFromJsonAsync<ApiEnvelope<SongStatusResponse>>(cancellationToken: cancellationToken);
-
-        Assert.NotNull(payload);
-        Assert.True(payload.Success);
-        Assert.True(payload.Data.IsOfficial);
-        Assert.Equal("yarg", payload.Data.SourceFamily);
-        Assert.True(payload.Data.SubmissionAllowed);
-        Assert.Null(payload.Data.ReasonCode);
+        var error = Assert.Throws<OptionsValidationException>(() => server.CreateClient());
+        Assert.Contains(capability, error.Message);
     }
 
-    [Fact]
-    public async Task GetSongStatus_ForUnknownSong_ReturnsNotInOfficialCatalog()
+    [Theory]
+    [InlineData(true, "replay_upload_disabled")]
+    [InlineData(false, "official_songs_unsupported")]
+    public async Task GetSongStatus_SeparatesCatalogMembershipFromSubmission(
+        bool supportsOfficial, string reason)
     {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var response = await _client.GetAsync($"/songs/{TestLeaderboardApiFactory.UnknownSongHash}/status", cancellationToken);
+        using var server = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting($"{ProviderMetadataOptions.SectionName}:Capabilities:SupportsOfficialSongs",
+                supportsOfficial.ToString()));
+        using var client = server.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        async Task<ApiEnvelope<SongStatusResponse>> GetStatus(string hash)
+        {
+            using var response = await client.GetAsync($"/songs/{hash}/status", token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var payload = await response.Content.ReadFromJsonAsync<ApiEnvelope<SongStatusResponse>>(cancellationToken: token);
+            Assert.NotNull(payload);
+            Assert.True(payload.Success);
+            return payload;
+        }
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var provider = await client.GetFromJsonAsync<ApiEnvelope<ProviderInfoResponse>>("/provider/info", token);
+        Assert.Equal(supportsOfficial, provider!.Data.Capabilities.SupportsOfficialSongs);
+        var known = await GetStatus(TestLeaderboardApiFactory.KnownSongHash);
 
-        var payload = await response.Content.ReadFromJsonAsync<ApiEnvelope<SongStatusResponse>>(cancellationToken: cancellationToken);
+        Assert.True(known.Data.IsOfficial);
+        Assert.Equal("yarg", known.Data.SourceFamily);
+        Assert.Equal(supportsOfficial, known.Data.SongEligible);
+        Assert.False(known.Data.SubmissionAllowed);
+        Assert.Equal(reason, known.Data.ReasonCode);
 
-        Assert.NotNull(payload);
-        Assert.True(payload.Success);
-        Assert.False(payload.Data.IsOfficial);
-        Assert.Null(payload.Data.SourceFamily);
-        Assert.False(payload.Data.SubmissionAllowed);
-        Assert.Equal("not_in_official_catalog", payload.Data.ReasonCode);
+        var unknown = await GetStatus(TestLeaderboardApiFactory.UnknownSongHash);
+        Assert.Null(unknown.Data.ProfileId);
+        Assert.Null(unknown.Data.ReleaseId);
+        Assert.Null(unknown.Data.ReleaseTag);
+        Assert.False(unknown.Data.IsOfficial);
+        Assert.Null(unknown.Data.SourceFamily);
+        Assert.False(unknown.Data.SongEligible);
+        Assert.False(unknown.Data.SubmissionAllowed);
+        Assert.Equal("not_in_official_catalog", unknown.Data.ReasonCode);
     }
 
     [Fact]

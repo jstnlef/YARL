@@ -32,14 +32,6 @@ public sealed class TestLeaderboardApiFactory : WebApplicationFactory<Program>
                 options.DisplayName = "Test Official Provider";
                 options.ProviderType = "official";
                 options.ApiVersion = "test-v1";
-                options.Capabilities = new ProviderCapabilities
-                {
-                    SupportsOfficialSongs = true,
-                    SupportsCustomSongs = false,
-                    SupportsBand = true,
-                    SupportsReplayUpload = false,
-                    SupportsAccountRegistration = false
-                };
             });
 
             services.PostConfigure<OfficialSongCatalogOptions>(options =>

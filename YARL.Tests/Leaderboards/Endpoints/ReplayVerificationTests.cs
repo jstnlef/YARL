@@ -245,8 +245,13 @@ public sealed class ReplayVerificationTests(TestLeaderboardApiFactory factory)
             }));
         });
         using var client = server.CreateClient();
+        var provider = await client.GetFromJsonAsync<ApiEnvelope<ProviderInfoResponse>>("/provider/info", _token);
+        Assert.False(provider!.Data.Capabilities.SupportsReplayUpload);
         var status = await client.GetFromJsonAsync<ApiEnvelope<SongStatusResponse>>($"/songs/{entry.SongHash}/status", _token);
         Assert.True(status!.Data.IsOfficial);
+        Assert.True(status.Data.SongEligible);
+        Assert.False(status.Data.SubmissionAllowed);
+        Assert.Equal("replay_upload_disabled", status.Data.ReasonCode);
         Assert.Equal("yarn", status.Data.SourceFamily);
         Assert.Equal(release.ReleaseId, status.Data.ReleaseId);
         using var response = await Upload(client, bytes);
