@@ -10,7 +10,7 @@ The official verifier evaluates standard replays using `official-default-v1`. No
 | Supported combinations | Five-fret guitar and bass played in guitar or five-lane keys mode, and standard four-lane drums. Unchecked combinations and embedded custom rock meters remain indeterminate. |
 | Participants | Allow duplicate parts and mixed difficulties. Reject any recorded replay participant, visible bot or nonzero modifier mask across the whole run. |
 | Pauses | Mirror YARG's one-second rewind allowance. A fourth recorded pause within 20 seconds of song time, including exactly 20 seconds, disqualifies the run. Pause duration does not count toward this limit. |
-| No Fail and calibration | Accept either recorded No Fail setting and allow fixed calibration. Simulate the stored inputs as recorded. The replay cannot establish whether settings changed during gameplay. |
+| No Fail and calibration | Accept either recorded No Fail setting and allow fixed calibration. Replay v22 stores signed calibration milliseconds per frame. Use this offset to align engine clocks and the song end. Inputs are already calibrated. The replay cannot establish whether settings changed during gameplay. |
 | Completion | Reject empty supported parts and recordings ending before the last note or sustain on any selected supported part. Passing this check cannot establish a normal finish. |
 | Scores | Require matching per-player stats, summary scores, bonuses and header sum. A band also needs a valid Expert reference to pass the replay checks. |
 
