@@ -106,7 +106,9 @@ Start with a single live five-fret guitar slot on the guitar part, one approved 
 
 Allow ordinary pauses and fixed calibration in the prototype. Record actual rewinds and local invalidations. Treat No Fail set before play as a separate policy decision from changing it mid-song. Until the provider chooses limits for rewinds and No Fail, return an explicit unresolved finding for affected runs. Never infer a final policy from the local score database.
 
-For bands, preserve every slot and difficulty even when one board combines difficulties. The May proposal calls for unique chart parts, no bots and classification by the loosest preset. Define a part equivalence table and a preset ordering before enabling band ranking. Reject duplicate parts in the pilot rather than dropping one score after shared bonuses have accrued.
+For bands, allow multiple human players on the same instrument or chart part. This revises the May proposal’s unique-part rule. Preserve every slot, difficulty and input stream. Simulate the full lineup together so shared bonuses count exactly once. Duplicate instruments do not permit duplicate account claims or reuse of one replay frame for multiple slots. The loosest-preset classification still needs a preset ordering.
+
+The candidate ranking formula divides the band score by the default Expert bot score for the same song revision, ruleset and lineup, expressed as an uncapped percentage. Preserve multiplicity when sorting the reference slots by instrument, mode and part. Two guitars and a bass require a different reference from one guitar and a bass. The reference always uses Expert, even when the live difficulties differ. This lookup key does not split the song board. See the [band scoring experiment](../experiments/BandScoring/README.md).
 
 ### Authenticated upload for official v1
 
@@ -139,7 +141,8 @@ Core owns immutable records, lifecycle checks, binary reading and writing, plus 
 | Bot leaves or replay player drops out | Original source remains visible. No solo credit despite one final frame. |
 | Speed 100% → 125% → 100% | Both changes retained. Reject for official speed policy. |
 | Ordinary pause rewind versus practice seek | Preserve the different causes and actual interval. Apply separate rules. |
-| Keys and guitar play the same part | Distinct solo categories. Apply the band duplicate-part rule before scoring. |
+| Keys and guitar play the same part | Distinct solo categories. In a band, preserve both slots, modes and input streams. |
+| Two guitarists and a bassist | Count all three slots. Use the two-guitar, one-bass Expert reference regardless of slot order. |
 | Legacy inputs reserialized by current writer | No live evidence created. Analysis remains available. |
 | Duplicate frame reference, impossible resume or missing final frame | Reject contradictions. Report coverage gaps separately. |
 | Capacity exceeded or interrupted capture | No automatic rank. Keep ordinary local play available. |
