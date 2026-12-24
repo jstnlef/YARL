@@ -14,34 +14,13 @@ namespace YARL.Leaderboards.Services;
 
 internal static class ExpertBandReference
 {
-    // These are the Unity track thresholds, including five-lane keys on guitar and bass.
-    internal static BaseEngineParameters? DefaultParameters(YargProfile profile)
-    {
-        float[] solo = [.05f, .1f, .2f, .35f, .65f, .95f];
-        if (profile.CurrentInstrument == Instrument.FourLaneDrums && profile.GameMode == GameMode.FourLaneDrums)
-            return EnginePreset.Default.Drums.Create([.06f, .12f, .2f, .45f, .75f, 1.09f],
-                solo, DrumsEngineParameters.DrumMode.NonProFourLane);
-
-        if (profile.CurrentInstrument is not (Instrument.FiveFretGuitar or Instrument.FiveFretBass))
-            return null;
-
-        var bass = profile.CurrentInstrument == Instrument.FiveFretBass;
-        float[] stars = bass ? [.05f, .1f, .19f, .47f, .78f, 1.15f] : [.06f, .12f, .2f, .47f, .78f, 1.15f];
-        return profile.GameMode switch
-        {
-            GameMode.FiveFretGuitar => EnginePreset.Default.FiveFretGuitar.Create(stars, solo, bass),
-            GameMode.ProKeys => EnginePreset.Default.ProKeys.Create(stars, solo, bass),
-            _ => null
-        };
-    }
-
     public static long? Calculate(SongChart chart, ReplayFrame[] frames)
     {
         var manager = new EngineManager();
         // Keep duplicate parts and ignore player order and the difficulties actually played.
         foreach (var profile in frames.Select(f => f.Profile).OrderBy(p => p.CurrentInstrument).ThenBy(p => p.GameMode))
         {
-            var parameters = DefaultParameters(profile);
+            var parameters = RankedEligibility.DefaultParameters(profile);
             if (parameters is null) return null;
             if (parameters is DrumsEngineParameters drums)
             {

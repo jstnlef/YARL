@@ -4,7 +4,7 @@ Use a trusted local YARG recording and a server-controlled song folder. The deve
 
 ## Run locally
 
-Use .NET 11 and a sibling YARG.Core checkout with chart-only ingestion (`feature/chart-only-ingestion`, based on Native AOT replay support at `f4b7976f`). Override the path with `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` if necessary. Run from the YARL repository root.
+Use .NET 11 and a sibling YARG.Core checkout with chart-only ingestion (`a4c9000e` or a compatible descendant). Override the path with `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` if necessary. Run from the YARL repository root.
 
 ```sh
 dotnet test YARL.Tests
@@ -32,7 +32,7 @@ curl -F reqType=replayOnly -F 'replayFile=@/absolute/path/to/song.replay' \
 - Only the exact replay format and scoring engine versions of the linked Core build are accepted (currently 21 and 10). Both older and newer versions return HTTP 400 with `unsupported_replay_version` or `unsupported_engine_version` before chart lookup. No historical backfill is planned. Matching version fields alone cannot prove when a performance occurred.
 - HTTP 400 reports a malformed or unsupported submission, unknown song, unavailable chart or failed simulation. No chart files are accepted from the uploader.
 - HTTP 200 means analysis completed. Check `data.scoreVerified` for the result. Core's per-frame comparison, player summary scores, individual band bonuses and replay header must all agree with simulation. Slots follow replay order, including duplicate parts.
-- The pilot marks observed violations `ineligible`. Otherwise eligibility remains `indeterminate`. A replay cannot establish account ownership, participation history or normal completion. The pilot checks the default preset ID and compares effective parameters for 100% five-fret guitar and bass tracks in guitar or ProKeys mode, plus standard four-lane drums. Other 100% configurations report `parameters_unchecked`.
+- The [ranked eligibility policy](ranked-replay-eligibility.md) reports `replayEligibility` separately from the overall `eligibility`. Only a verified band passing all supported replay checks receives a normalized percentage.
 - The prototype limits files to 32 MiB, duration to four hours and rosters to 32 frames. It runs Core in-process. Use trusted files only, keep it on loopback and do not proxy it. A public service needs bounded parsing of internal record counts and isolated validation with resource limits.
 
 ## Band scores

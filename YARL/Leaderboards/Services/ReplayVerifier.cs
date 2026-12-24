@@ -1,8 +1,6 @@
 using System.Buffers.Binary;
 using Microsoft.Extensions.Options;
 using YARG.Core.Chart;
-using YARG.Core.Engine;
-using YARG.Core.Game;
 using YARG.Core.Replays;
 using YARG.Core.Replays.Analyzer;
 using YARG.Core.Song;
@@ -70,28 +68,10 @@ internal sealed class ReplayVerifier(
             !float.IsFinite(info.SongSpeed) || info.SongSpeed <= 0)
             return (null, "invalid_replay");
 
-        var reasons = new HashSet<string>();
-        if (info.SongSpeed != 1) reasons.Add("nonstandard_speed");
-        var uncheckedParameters = false;
-        for (var i = 0; i < data.PlayerCount; i++)
+        foreach (var frame in data.Frames)
         {
-            var frame = data.Frames[i];
             var speed = frame.EngineParameters.SongSpeed;
             if (!double.IsFinite(speed) || speed <= 0) return (null, "invalid_speed");
-            if (speed != 1) reasons.Add("nonstandard_speed");
-            if (frame.Profile.CurrentModifiers != 0) reasons.Add("modifiers");
-            if (frame.Profile.IsBot) reasons.Add("bot");
-            if (info.Stats[i].IsReplayPlayer) reasons.Add("replay_player");
-            if (frame.Profile.EnginePreset != EnginePreset.Default.Id) reasons.Add("nondefault_preset");
-            if (speed == 1)
-            {
-                switch (MatchesDefault(frame))
-                {
-                    case false: reasons.Add("nondefault_parameters"); break;
-                    case null: uncheckedParameters = true; break;
-                }
-            }
-
             var last = double.NegativeInfinity;
             foreach (var input in frame.Inputs)
             {
@@ -100,7 +80,11 @@ internal sealed class ReplayVerifier(
             }
         }
 
+        if (info.Pauses.Any(p => !double.IsFinite(p.PauseTime) || !double.IsFinite(p.PauseLength) || p.PauseLength < 0))
+            return (null, "invalid_pause");
+
         AnalysisResult[] results;
+        RankedEligibility policy;
         SongChart chart;
         try
         {
@@ -114,6 +98,8 @@ internal sealed class ReplayVerifier(
                 chart = loadedChart;
             }
             else return (null, "chart_unavailable");
+            // Evaluate the original parameters before simulation mutates engine state.
+            policy = RankedEligibility.Evaluate(chart, info, data);
             results = ReplayAnalyzer.AnalyzeReplay(chart, info, data);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -148,10 +134,10 @@ internal sealed class ReplayVerifier(
 
         // YARG writes only individual scores to the header, then adds shared bonuses on the score screen.
         var verified = playerTotal == info.BandScore && players.All(p => p.StatsMatch);
-        if (!verified) reasons.Add("score_or_stats_mismatch");
+        if (!verified) policy.Reject("score_or_stats_mismatch");
         var bandScore = playerTotal + bandBonus;
         long? reference = null;
-        if (players.Length > 1 && reasons.Count == 0 && !uncheckedParameters)
+        if (players.Length > 1 && policy.Passes)
         {
             try
             {
@@ -162,31 +148,14 @@ internal sealed class ReplayVerifier(
                 logger.LogWarning(ex, "Cannot calculate Expert reference for {SongHash}", hash);
             }
         }
-        var eligibility = reasons.Count == 0 ? "indeterminate" : "ineligible";
-        if (uncheckedParameters) reasons.Add("parameters_unchecked");
-        if (players.Length > 1 && reasons.Count == 0 && reference is null)
-            reasons.Add("expert_reference_unavailable");
-        reasons.Add("session_history_unavailable");
-        reasons.Add("ownership_unverified");
+        if (players.Length > 1 && policy.Passes && reference is null)
+            policy.Unresolved("expert_reference_unavailable");
+
         return (new(hash.Value, info.ReplayVersion, info.EngineVersion, ReplayIO.ENGINE_VERSION,
             verified, info.BandScore, playerTotal, bandBonus, bandScore,
             reference, 100d * bandScore / reference,
-            players, eligibility, [.. reasons]), null);
-    }
-
-    private static bool? MatchesDefault(ReplayFrame frame)
-    {
-        var expected = ExpertBandReference.DefaultParameters(frame.Profile);
-        if (expected is null) return null;
-        expected.SongSpeed = expected.HitWindow.Scale = 1;
-        return Serialize(expected).AsSpan().SequenceEqual(Serialize(frame.EngineParameters));
-    }
-
-    private static byte[] Serialize(BaseEngineParameters parameters)
-    {
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        parameters.Serialize(writer);
-        return stream.ToArray();
+            players, RankedEligibility.Ruleset, policy.Decision,
+            policy.Decision == "ineligible" ? "ineligible" : "indeterminate",
+            [.. policy.Reasons, "session_history_unavailable", "ownership_unverified"]), null);
     }
 }

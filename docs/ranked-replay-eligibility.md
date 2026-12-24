@@ -1,5 +1,23 @@
 # Phase 0 — Official ranked replay eligibility
 
+## Current pilot policy
+
+The official verifier evaluates standard replays using `official-default-v1`. No historical scores are backfilled. [Replay verification](replay-verification.md) describes the catalog and version checks that run before scoring. This policy supersedes the exploratory rules below for Phase 0.
+
+| Check | Decision |
+| --- | --- |
+| Speed and presets | Require 100% in the header and each frame, the Default preset ID and matching serialized engine parameters. |
+| Supported combinations | Five-fret guitar and bass played in guitar or five-lane keys mode, and standard four-lane drums. Unchecked combinations and embedded custom rock meters remain indeterminate. |
+| Participants | Allow duplicate parts and mixed difficulties. Reject any recorded replay participant, visible bot or nonzero modifier mask across the whole run. |
+| Pauses | Mirror YARG's one-second rewind allowance. A fourth recorded pause within 20 seconds of song time, including exactly 20 seconds, disqualifies the run. Pause duration does not count toward this limit. |
+| No Fail and calibration | Accept either recorded No Fail setting and allow fixed calibration. Simulate the stored inputs as recorded. The replay cannot establish whether settings changed during gameplay. |
+| Completion | Reject empty supported parts and recordings ending before the last note or sustain on any selected supported part. Passing this check cannot establish a normal finish. |
+| Scores | Require matching per-player stats, summary scores, bonuses and header sum. A band also needs a valid Expert reference to pass the replay checks. |
+
+`scoreVerified` reports agreement with simulation. `replayEligibility` reports whether the replay passes the rules above. A known violation takes precedence over missing evidence. The overall `eligibility` remains `indeterminate` for a passing replay because ownership and session history are unavailable. No result writes standings. In particular, the game can omit bots and departed players, and a manual save can follow the last note. Practice, failure recovery, seeks and temporary setting changes cannot be ruled out by the file alone. The proposed session recorder is outside the current submission path.
+
+## Historical audit
+
 Audited 2026-12-23 against YARG `e9417444f`, YARG.Core `cc706de3` and YARL `7b27906`. Source paths below are relative to YARG's `Assets/Script` or Core's `YARG.Core` directory. The proposed checks apply to the official service. Local playback and custom provider policy remain independent.
 
 ## Decision

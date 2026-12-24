@@ -13,6 +13,8 @@ public sealed record ReplayVerification(
     long? ExpertReferenceScore,
     double? NormalizedBandPercent,
     PlayerVerification[] Players,
+    string Ruleset,
+    string ReplayEligibility,
     string Eligibility,
     string[] Reasons);
 

@@ -57,6 +57,8 @@ public sealed class ReplayVerificationTests(TestLeaderboardApiFactory factory)
         Assert.True(result.CalculatedBandScore > 0);
         Assert.Equal(!swapPoints, result.ScoreVerified);
         Assert.All(result.Players, player => Assert.Equal(!swapPoints, player.StatsMatch));
+        Assert.Equal("official-default-v1", result.Ruleset);
+        Assert.Equal(swapPoints ? "ineligible" : "eligible", result.ReplayEligibility);
         Assert.Equal(swapPoints ? "ineligible" : "indeterminate", result.Eligibility);
         Assert.Contains("session_history_unavailable", result.Reasons);
         Assert.Contains("ownership_unverified", result.Reasons);
@@ -153,6 +155,60 @@ public sealed class ReplayVerificationTests(TestLeaderboardApiFactory factory)
         using var response = await Upload(client, bytes, error == "replay_only_required");
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains(error, await response.Content.ReadAsStringAsync(_token));
+    }
+
+    [Theory]
+    [InlineData("three_pauses", null)]
+    [InlineData("outside_window", null)]
+    [InlineData("no_fail_off", null)]
+    [InlineData("four_pauses", "excessive_pauses")]
+    [InlineData("assisted", "replay_player")]
+    [InlineData("speed", "nonstandard_speed")]
+    [InlineData("frame_speed", "nonstandard_speed")]
+    [InlineData("preset", "nondefault_preset")]
+    [InlineData("parameters", "nondefault_parameters")]
+    [InlineData("modifier", "modifiers")]
+    [InlineData("early_save", "incomplete_part")]
+    public async Task EvaluatesReplayRulesIndependentlyOfAccountOwnership(string scenario, string? violation)
+    {
+        var song = CreateSong();
+        var bytes = CreateReplay(song, 2, false);
+        var path = Path.Combine(_root.FullName, "original.replay");
+        File.WriteAllBytes(path, bytes);
+        var (_, info, data) = ReplayIO.TryDeserialize(path, default);
+        var frame = data.Frames[1];
+        var pauses = Array.Empty<PauseInfo>();
+        switch (scenario)
+        {
+            case "three_pauses": pauses = [new(), new(), new()]; break;
+            case "four_pauses": pauses = [new(), new(), new(), new() { PauseTime = 20 }]; break;
+            case "outside_window": pauses = [new(), new(), new(), new() { PauseTime = 20.01 }]; break;
+            case "no_fail_off": data = new ReplayData(new(), new(), new(), false, data.Frames, []); break;
+            case "assisted": info.Stats[1] = new GuitarReplayStats(frame.Profile.Name, true, (GuitarStats)frame.Stats); break;
+            case "frame_speed": frame.EngineParameters.SongSpeed = .9; break;
+            case "preset": frame.Profile.EnginePreset = EnginePreset.Casual.Id; break;
+            case "parameters": frame.EngineParameters.StarMultiplierThresholds[0] += .01f; break;
+            case "modifier": frame.Profile.AddSingleModifier(Modifier.AllStrums); break;
+        }
+        var (ok, saved) = ReplayIO.TrySerialize(_root.FullName, song, scenario == "speed" ? .9f : 1,
+            scenario == "early_save" ? 2 : 25, info.BandScore, default, pauses, false, info.Stats, data);
+        Assert.True(ok);
+        using var server = Configure(song.Hash.ToString());
+        using var client = server.CreateClient();
+        using var response = await Upload(client, File.ReadAllBytes(saved.FilePath));
+        response.EnsureSuccessStatusCode();
+        var result = (await response.Content.ReadFromJsonAsync<ApiEnvelope<ReplayVerification>>(_token))!.Data;
+        if (violation is null)
+        {
+            Assert.Equal("eligible", result.ReplayEligibility);
+            Assert.Equal("indeterminate", result.Eligibility);
+        }
+        else
+        {
+            Assert.Contains(violation, result.Reasons);
+            Assert.Equal("ineligible", result.ReplayEligibility);
+            Assert.Null(result.NormalizedBandPercent);
+        }
     }
 
     private string WriteProfile(string title = "Test")
