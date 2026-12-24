@@ -6,11 +6,12 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using YARG.Core;
+using YARG.Core.Engine;
 using YARG.Core.Engine.Guitar;
+using YARG.Core.Engine.Guitar.Engines;
 using YARG.Core.Game;
 using YARG.Core.Input;
 using YARG.Core.Replays;
-using YARG.Core.Replays.Analyzer;
 using YARG.Core.Song;
 using YARG.Core.Song.Cache;
 using YARL.Leaderboards.Configuration;
@@ -49,13 +50,68 @@ public sealed class ReplayVerificationTests(TestLeaderboardApiFactory factory)
         var result = (await response.Content.ReadFromJsonAsync<ApiEnvelope<ReplayVerification>>(_token))!.Data;
 
         Assert.Equal(count, result.Players.Length);
-        Assert.Equal(result.RecordedBandScore, result.CalculatedBandScore);
+        Assert.Equal(result.ReplayHeaderScore, result.CalculatedPlayerTotal);
+        Assert.Equal(0, result.BandBonusScore);
+        if (count == 1 || swapPoints) Assert.Null(result.NormalizedBandPercent);
         Assert.True(result.CalculatedBandScore > 0);
         Assert.Equal(!swapPoints, result.ScoreVerified);
         Assert.All(result.Players, player => Assert.Equal(!swapPoints, player.StatsMatch));
         Assert.Equal(swapPoints ? "ineligible" : "indeterminate", result.Eligibility);
         Assert.Contains("session_history_unavailable", result.Reasons);
         Assert.Contains("ownership_unverified", result.Reasons);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task VerifiesSharedStarPowerAgainstLiveGameplay(bool swapBonuses, bool includeBonusInHeader)
+    {
+        var song = CreateSong();
+        var bytes = CreateReplay(song, 2, false, true, swapBonuses, includeBonusInHeader);
+        using var server = Configure(song.Hash.ToString());
+        using var client = server.CreateClient();
+        using var response = await Upload(client, bytes);
+        response.EnsureSuccessStatusCode();
+        var result = (await response.Content.ReadFromJsonAsync<ApiEnvelope<ReplayVerification>>(_token))!.Data;
+
+        Assert.Equal(200, _liveBonus);
+        Assert.Equal(600, _liveScore);
+        Assert.Equal(_liveBonus, result.BandBonusScore);
+        Assert.Equal(_liveScore, result.CalculatedBandScore);
+        if (result.ScoreVerified)
+        {
+            Assert.True(result.ExpertReferenceScore > 0);
+            Assert.Equal(100d * _liveScore / result.ExpertReferenceScore, result.NormalizedBandPercent);
+        }
+        else Assert.Null(result.NormalizedBandPercent);
+        Assert.Equal(_liveScore - _liveBonus, result.CalculatedPlayerTotal);
+        Assert.Equal(!swapBonuses && !includeBonusInHeader, result.ScoreVerified);
+        Assert.All(result.Players, player => Assert.Equal(!swapBonuses, player.StatsMatch));
+        Assert.Equal(result.BandBonusScore, result.Players.Sum(p => (long)p.RecordedBandBonus));
+    }
+
+    [Fact]
+    public async Task MixedDifficultyUsesSameExpertLineupIncludingDuplicateParts()
+    {
+        var song = CreateSong();
+        using var server = Configure(song.Hash.ToString());
+        using var client = server.CreateClient();
+
+        async Task<ReplayVerification> Verify(Difficulty first)
+        {
+            using var response = await Upload(client, CreateReplay(song, 2, false, firstDifficulty: first));
+            response.EnsureSuccessStatusCode();
+            var result = (await response.Content.ReadFromJsonAsync<ApiEnvelope<ReplayVerification>>(_token))!.Data;
+            Assert.True(result.ScoreVerified);
+            Assert.True(result.ExpertReferenceScore > 0);
+            return result;
+        }
+
+        var expert = await Verify(Difficulty.Expert);
+        var mixed = await Verify(Difficulty.Easy);
+        Assert.Equal(expert.ExpertReferenceScore, mixed.ExpertReferenceScore);
+        Assert.True(mixed.NormalizedBandPercent < expert.NormalizedBandPercent);
     }
 
     [Theory]
@@ -134,48 +190,91 @@ public sealed class ReplayVerificationTests(TestLeaderboardApiFactory factory)
               0 = TS 4
               0 = B 120000
             }
-            [ExpertSingle]
+            [EasySingle]
             {
               384 = N 0 0
+            }
+            [ExpertSingle]
+            {
+              384 = S 2 96
+              384 = N 0 0
+              768 = S 2 96
               768 = N 0 0
+              1152 = N 0 0
             }
             """);
         return CacheHandler.RunScan(false, Path.Combine(directory, "cache.bin"),
             Path.Combine(directory, "bad.txt"), false, [directory]).Entries.Single().Value.Single();
     }
 
-    private byte[] CreateReplay(SongEntry song, int count, bool swapPoints)
+    private long _liveScore;
+    private long _liveBonus;
+
+    private byte[] CreateReplay(SongEntry song, int count, bool swapPoints, bool activate = false,
+        bool swapBonuses = false, bool includeBonusInHeader = false, Difficulty firstDifficulty = Difficulty.Expert)
     {
+        var manager = new EngineManager();
+        var chart = song.LoadChart()!;
+        GameInput[] inputs =
+        [
+            GameInput.Create(.95, GuitarAction.Fret1, true),
+            GameInput.Create(1, GuitarAction.StrumDown, true),
+            GameInput.Create(1.05, GuitarAction.StrumDown, false),
+            GameInput.Create(2, GuitarAction.StrumDown, true),
+            GameInput.Create(2.05, GuitarAction.StrumDown, false),
+            GameInput.Create(2.25, GuitarAction.StarPower, activate),
+            GameInput.Create(3, GuitarAction.StrumDown, true)
+        ];
         var frames = new ReplayFrame[count];
         for (var i = 0; i < count; i++)
         {
             var profile = new YargProfile
             {
                 Name = $"Guest {i}", CurrentInstrument = Instrument.FiveFretGuitar,
-                CurrentDifficulty = Difficulty.Expert, EnginePreset = EnginePreset.Default.Id
+                CurrentDifficulty = i == 0 ? firstDifficulty : Difficulty.Expert, EnginePreset = EnginePreset.Default.Id
             };
             var parameters = EnginePreset.Default.FiveFretGuitar.Create(
                 [.06f,.12f,.2f,.47f,.78f,1.15f], [.05f,.1f,.2f,.35f,.65f,.95f], false);
-            parameters.SongSpeed = parameters.HitWindow.Scale = 1;
-            frames[i] = new ReplayFrame(profile, parameters, new GuitarStats(),
-                [GameInput.Create(.95, GuitarAction.Fret1, true), GameInput.Create(1, GuitarAction.StrumDown, true)]);
+            var notes = chart.FiveFretGuitar.GetDifficulty(profile.CurrentDifficulty).Clone();
+            var engine = new YargFiveFretGuitarEngine(notes, chart.SyncTrack, parameters, false);
+            engine.SetSpeed(1);
+            manager.Register(engine, notes, chart, RockMeterPreset.Normal);
+            frames[i] = new ReplayFrame(profile, parameters, engine.BaseStats, inputs);
         }
-        var info = new ReplayInfo("", "", ReplayIO.REPLAY_VERSIONS.CURRENT, ReplayIO.ENGINE_VERSION,
-            default, "", "", "", song.Hash, default, 1, 5, 0, default, [], false, []);
+
+        // Generate the recording with the gameplay update loop, independently of ReplayAnalyzer.
+        manager.InitializeHappiness(true);
+        var next = 0;
+        for (var tick = -120; tick <= 5 * 120; tick++)
+        {
+            var time = tick / 120d;
+            while (next < inputs.Length && inputs[next].Time <= time)
+            {
+                foreach (var slot in manager.Engines)
+                {
+                    var input = inputs[next];
+                    slot.BaseEngine.QueueInput(ref input);
+                }
+                next++;
+            }
+            manager.UpdateEngines(time);
+        }
+
+        _liveBonus = frames.Sum(f => (long)f.Stats.BandBonusScore);
+        _liveScore = frames.Sum(f => (long)f.Stats.TotalScore) + _liveBonus;
         var data = new ReplayData(new(), new(), new(), true, frames, []);
-        var results = ReplayAnalyzer.AnalyzeReplay(song.LoadChart()!, info, data);
         var summaries = new ReplayStats[count];
         for (var i = 0; i < count; i++)
         {
             var frame = frames[i];
-            var stats = (GuitarStats)results[i].ResultStats;
-            frames[i] = new ReplayFrame(frame.Profile, frame.EngineParameters, stats, frame.Inputs);
+            var stats = (GuitarStats)frame.Stats;
+            if (swapBonuses) stats.BandBonusScore += i == 0 ? 1 : -1;
             var summary = new GuitarStats(stats);
             if (swapPoints) summary.CommittedScore += i == 0 ? 1 : -1;
             summaries[i] = new GuitarReplayStats(frame.Profile.Name, false, summary);
         }
         var (success, saved) = ReplayIO.TrySerialize(_root.FullName, song, 1, 5,
-            summaries.Sum(s => s.Score), default, [], false, summaries, data);
+            summaries.Sum(s => s.Score) + (includeBonusInHeader ? (int)_liveBonus : 0), default, [], false, summaries, data);
         Assert.True(success);
         return File.ReadAllBytes(saved.FilePath);
     }

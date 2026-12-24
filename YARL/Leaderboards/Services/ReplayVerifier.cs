@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 using Microsoft.Extensions.Options;
-using YARG.Core;
+using YARG.Core.Chart;
 using YARG.Core.Engine;
 using YARG.Core.Game;
 using YARG.Core.Replays;
@@ -101,12 +101,14 @@ internal sealed class ReplayVerifier(
         }
 
         AnalysisResult[] results;
+        SongChart chart;
         try
         {
             if (_charts.Value is not { } charts || !charts.Entries.TryGetValue(info.SongChecksum, out var matches)
-                || matches.Count != 1 || matches[0].LoadChart() is not { } chart)
+                || matches.Count != 1 || matches[0].LoadChart() is not { } loadedChart)
                 return (null, "chart_unavailable");
 
+            chart = loadedChart;
             results = ReplayAnalyzer.AnalyzeReplay(chart, info, data);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -117,43 +119,54 @@ internal sealed class ReplayVerifier(
 
         if (results.Length != data.PlayerCount) return (null, "incomplete_simulation");
         var players = new PlayerVerification[results.Length];
-        long total = 0;
+        long playerTotal = 0;
+        long bandBonus = 0;
         for (var i = 0; i < results.Length; i++)
         {
             var result = results[i];
             var profile = data.Frames[i].Profile;
             var score = result.ResultStats.TotalScore;
-            total += score;
+            playerTotal += score;
+            bandBonus += result.ResultStats.BandBonusScore;
+            // Frame stats omit coda bonuses. The player summary includes them.
+            var match = result.Passed && info.Stats[i].Score == score &&
+                        result.OriginalStats.BandBonusScore == result.ResultStats.BandBonusScore;
             players[i] = new(i, profile.CurrentInstrument.ToString(), profile.GameMode.ToString(),
                 profile.CurrentDifficulty.ToString(), info.Stats[i].Score, score,
-                result.Passed && result.OriginalStats.TotalScore == score && info.Stats[i].Score == score);
+                result.OriginalStats.BandBonusScore, result.ResultStats.BandBonusScore, match);
         }
 
-        var verified = total == info.BandScore && players.All(p => p.StatsMatch);
+        // YARG writes only individual scores to the header, then adds shared bonuses on the score screen.
+        var verified = playerTotal == info.BandScore && players.All(p => p.StatsMatch);
         if (!verified) reasons.Add("score_or_stats_mismatch");
+        var bandScore = playerTotal + bandBonus;
+        long? reference = null;
+        if (players.Length > 1 && reasons.Count == 0 && !uncheckedParameters)
+        {
+            try
+            {
+                reference = ExpertBandReference.Calculate(chart, data.Frames);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                logger.LogWarning(ex, "Cannot calculate Expert reference for {SongHash}", hash);
+            }
+        }
         var eligibility = reasons.Count == 0 ? "indeterminate" : "ineligible";
         if (uncheckedParameters) reasons.Add("parameters_unchecked");
+        if (players.Length > 1 && reasons.Count == 0 && reference is null)
+            reasons.Add("expert_reference_unavailable");
         reasons.Add("session_history_unavailable");
         reasons.Add("ownership_unverified");
         return (new(hash.Value, info.ReplayVersion, info.EngineVersion, ReplayIO.ENGINE_VERSION,
-            verified, info.BandScore, total, players, eligibility, [.. reasons]), null);
+            verified, info.BandScore, playerTotal, bandBonus, bandScore,
+            reference, 100d * bandScore / reference,
+            players, eligibility, [.. reasons]), null);
     }
 
-    // Unity uses the guitar track's star thresholds even when played with five-lane keys.
     private static bool? MatchesDefault(ReplayFrame frame)
     {
-        var profile = frame.Profile;
-        if (profile.CurrentInstrument is not (Instrument.FiveFretGuitar or Instrument.FiveFretBass))
-            return null;
-        var bass = profile.CurrentInstrument == Instrument.FiveFretBass;
-        float[] stars = bass ? [.05f,.1f,.19f,.47f,.78f,1.15f] : [.06f,.12f,.2f,.47f,.78f,1.15f];
-        float[] solo = [.05f,.1f,.2f,.35f,.65f,.95f];
-        BaseEngineParameters? expected = profile.GameMode switch
-        {
-            GameMode.FiveFretGuitar => EnginePreset.Default.FiveFretGuitar.Create(stars, solo, bass),
-            GameMode.ProKeys => EnginePreset.Default.ProKeys.Create(stars, solo, bass),
-            _ => null
-        };
+        var expected = ExpertBandReference.DefaultParameters(frame.Profile);
         if (expected is null) return null;
         expected.SongSpeed = expected.HitWindow.Scale = 1;
         return Serialize(expected).AsSpan().SequenceEqual(Serialize(frame.EngineParameters));

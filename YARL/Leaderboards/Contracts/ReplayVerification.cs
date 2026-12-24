@@ -6,8 +6,12 @@ public sealed record ReplayVerification(
     int EngineVersion,
     int ValidatorEngineVersion,
     bool ScoreVerified,
-    int RecordedBandScore,
+    int ReplayHeaderScore,
+    long CalculatedPlayerTotal,
+    long BandBonusScore,
     long CalculatedBandScore,
+    long? ExpertReferenceScore,
+    double? NormalizedBandPercent,
     PlayerVerification[] Players,
     string Eligibility,
     string[] Reasons);
@@ -19,4 +23,6 @@ public sealed record PlayerVerification(
     string Difficulty,
     int RecordedScore,
     int CalculatedScore,
+    int RecordedBandBonus,
+    int CalculatedBandBonus,
     bool StatsMatch);
