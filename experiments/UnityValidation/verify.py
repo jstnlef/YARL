@@ -11,7 +11,7 @@ import urllib.request
 
 HERE = Path(__file__).resolve().parent
 CASES = ["solo", "band", "paused", "excessive-pauses", "calibrated-expired",
-         "calibrated", "mixed-calibration", "mixed-expired"]
+         "calibrated", "mixed-calibration", "mixed-expired", "instruments"]
 
 
 def verify(url, folder):

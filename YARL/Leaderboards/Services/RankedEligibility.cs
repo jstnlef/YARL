@@ -1,7 +1,9 @@
 using YARG.Core;
+using YARG.Core.Audio;
 using YARG.Core.Chart;
 using YARG.Core.Engine;
 using YARG.Core.Engine.Drums;
+using YARG.Core.Engine.Vocals;
 using YARG.Core.Game;
 using YARG.Core.Replays;
 
@@ -51,7 +53,10 @@ internal sealed class RankedEligibility
                 policy.Reject("nonstandard_speed");
                 continue;
             }
-            var matches = MatchesDefault(frame);
+            var session = profile.GameMode is GameMode.Vocals or GameMode.PartyVocals
+                ? VocalReplaySessionResolver.Resolve(chart, info, frame)
+                : null;
+            var matches = MatchesDefault(frame, session);
             if (matches is null)
             {
                 policy.Unresolved("parameters_unchecked");
@@ -60,9 +65,18 @@ internal sealed class RankedEligibility
             if (!matches.Value) policy.Reject("nondefault_parameters");
 
             var difficulty = profile.CurrentDifficulty;
-            var (count, end) = profile.CurrentInstrument == Instrument.FourLaneDrums
-                ? PartBounds(chart.FourLaneDrums.GetDifficulty(difficulty))
-                : PartBounds(chart.GetFiveFretTrack(profile.CurrentInstrument).GetDifficulty(difficulty));
+            var instrument = profile.CurrentInstrument;
+            var (count, end) = profile.GameMode switch
+            {
+                GameMode.Vocals when session != null => VocalBounds(chart, session, profile),
+                GameMode.FourLaneDrums or GameMode.FiveLaneDrums or GameMode.EliteDrums =>
+                    PartBounds(chart.GetDrumsTrack(instrument).GetDifficulty(difficulty)),
+                GameMode.SixFretGuitar =>
+                    PartBounds(chart.GetSixFretPlayableDifficulty(instrument, difficulty, profile.LeftyFlip)),
+                GameMode.ProKeys when instrument == Instrument.ProKeys =>
+                    PartBounds(chart.ProKeys.GetDifficulty(difficulty)),
+                _ => PartBounds(chart.GetFiveFretTrack(instrument).GetDifficulty(difficulty))
+            };
             if (count == 0) policy.Reject("empty_part");
             if (info.ReplayLength < end) policy.Reject("incomplete_part");
         }
@@ -72,30 +86,52 @@ internal sealed class RankedEligibility
     private static (int, double) PartBounds<T>(InstrumentDifficulty<T> part) where T : Note<T> =>
         (part.Notes.Count, part.GetLastNoteEndTime());
 
+    private static (int, double) VocalBounds(SongChart chart, VocalSessionDefinition session, YargProfile profile)
+    {
+        if (!VocalChartSelector.TryResolve(chart, session.EffectiveSelection, out var selected) ||
+            selected != session.EffectiveSelection) return (0, 0);
+        var parts = VocalChartSelector.PrepareParts(chart, selected, profile);
+        return (parts.Sum(p => p.NotePhrases.Count), parts.Max(p => p.GetLastNoteEndTime()));
+    }
+
     // These are the Unity track thresholds, including five-lane keys on guitar and bass.
-    internal static BaseEngineParameters? DefaultParameters(YargProfile profile)
+    internal static BaseEngineParameters? DefaultParameters(YargProfile profile, VocalSessionDefinition? session = null)
     {
         float[] solo = [.05f, .1f, .2f, .35f, .65f, .95f];
-        if (profile.CurrentInstrument == Instrument.FourLaneDrums && profile.GameMode == GameMode.FourLaneDrums)
-            return EnginePreset.Default.Drums.Create([.06f, .12f, .2f, .45f, .75f, 1.09f],
-                solo, DrumsEngineParameters.DrumMode.NonProFourLane);
+        var instrument = profile.CurrentInstrument;
+        if (profile.GameMode == GameMode.Vocals && instrument == Instrument.PartyVocals &&
+            session is not null)
+            return EnginePreset.Default.Vocals.Create([.05f, .11f, .19f, .46f, .77f, 1.06f], solo,
+                profile.CurrentDifficulty, MicDevice.UPDATES_PER_SECOND, true, session.MicCount, session.SourceInstrument);
 
-        if (profile.CurrentInstrument is not (Instrument.FiveFretGuitar or Instrument.FiveFretBass))
-            return null;
+        if (!profile.HasValidInstrument) return null;
+        if (profile.GameMode is GameMode.FourLaneDrums or GameMode.FiveLaneDrums or GameMode.EliteDrums)
+        {
+            var mode = instrument switch
+            {
+                Instrument.FourLaneDrums => DrumsEngineParameters.DrumMode.NonProFourLane,
+                Instrument.ProDrums => DrumsEngineParameters.DrumMode.ProFourLane,
+                Instrument.FiveLaneDrums => DrumsEngineParameters.DrumMode.FiveLane,
+                _ => (DrumsEngineParameters.DrumMode?)null
+            };
+            return mode.HasValue ? EnginePreset.Default.Drums.Create(
+                [.06f, .12f, .2f, .45f, .75f, 1.09f], solo, mode.Value) : null;
+        }
 
-        var bass = profile.CurrentInstrument == Instrument.FiveFretBass;
+        var bass = instrument is Instrument.FiveFretBass or Instrument.SixFretBass;
         float[] stars = bass ? [.05f, .1f, .19f, .47f, .78f, 1.15f] : [.06f, .12f, .2f, .47f, .78f, 1.15f];
         return profile.GameMode switch
         {
             GameMode.FiveFretGuitar => EnginePreset.Default.FiveFretGuitar.Create(stars, solo, bass),
+            GameMode.SixFretGuitar => EnginePreset.Default.SixFretGuitar.Create(stars, solo, bass),
             GameMode.ProKeys => EnginePreset.Default.ProKeys.Create(stars, solo, bass),
             _ => null
         };
     }
 
-    private static bool? MatchesDefault(ReplayFrame frame)
+    private static bool? MatchesDefault(ReplayFrame frame, VocalSessionDefinition? session)
     {
-        var expected = DefaultParameters(frame.Profile);
+        var expected = DefaultParameters(frame.Profile, session);
         if (expected is null) return null;
         expected.SongSpeed = expected.HitWindow.Scale = 1;
         return Serialize(expected).AsSpan().SequenceEqual(Serialize(frame.EngineParameters));

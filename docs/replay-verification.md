@@ -4,7 +4,7 @@ Use a trusted local YARG recording and a server-controlled song folder. The deve
 
 ## Run locally
 
-Use .NET 11 and a sibling YARG.Core checkout with chart-only ingestion and replay calibration (`5f911ad3` or a compatible descendant). Override the path with `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` if necessary. Run from the YARL repository root.
+Use .NET 11 and a sibling YARG.Core checkout with chart-only ingestion, replay calibration and the unison fix (`c894c3a5` or a compatible descendant). Override the path with `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` if necessary. Run from the YARL repository root.
 
 ```sh
 dotnet test YARL.Tests

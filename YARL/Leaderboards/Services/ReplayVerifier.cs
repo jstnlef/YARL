@@ -141,7 +141,7 @@ internal sealed class ReplayVerifier(
         {
             try
             {
-                reference = ExpertBandReference.Calculate(chart, data.Frames);
+                reference = ExpertBandReference.Calculate(chart, info, data.Frames);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

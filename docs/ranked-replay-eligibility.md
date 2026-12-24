@@ -7,7 +7,7 @@ The official verifier evaluates standard replays using `official-default-v1`. No
 | Check | Decision |
 | --- | --- |
 | Speed and presets | Require 100% in the header and each frame, the Default preset ID and matching serialized engine parameters. |
-| Supported combinations | Five-fret guitar and bass played in guitar or five-lane keys mode, and standard four-lane drums. Unchecked combinations and embedded custom rock meters remain indeterminate. |
+| Supported combinations | See the instrument matrix below. Unchecked combinations and embedded custom rock meters remain indeterminate when analysis succeeds. |
 | Participants | Allow duplicate parts and mixed difficulties. Reject any recorded replay participant, visible bot or nonzero modifier mask across the whole run. |
 | Pauses | Mirror YARG's one-second rewind allowance. A fourth recorded pause within 20 seconds of song time, including exactly 20 seconds, disqualifies the run. Pause duration does not count toward this limit. |
 | No Fail and calibration | Accept either recorded No Fail setting and allow fixed calibration. Replay v22 stores signed calibration milliseconds per frame. Use this offset to align engine clocks and the song end. Inputs are already calibrated. The replay cannot establish whether settings changed during gameplay. |
@@ -15,6 +15,22 @@ The official verifier evaluates standard replays using `official-default-v1`. No
 | Scores | Require matching per-player stats, summary scores, bonuses and header sum. A band also needs a valid Expert reference to pass the replay checks. |
 
 `scoreVerified` reports agreement with simulation. `replayEligibility` reports whether the replay passes the rules above. A known violation takes precedence over missing evidence. The overall `eligibility` remains `indeterminate` for a passing replay because ownership and session history are unavailable. No result writes standings. In particular, the game can omit bots and departed players, and a manual save can follow the last note. Practice, failure recovery, seeks and temporary setting changes cannot be ruled out by the file alone. The proposed session recorder is outside the current submission path.
+
+## Current instrument coverage
+
+| Gameplay mode | Ranked chart parts |
+| --- | --- |
+| Five-fret guitar or five-lane keys | Five-fret guitar, bass, rhythm, co-op and keys |
+| Six-fret guitar | Native six-fret guitar, bass, rhythm, co-op and six-lane keys, plus all five-fret parts converted by Core |
+| Pro Keys | Pro Keys |
+| Four-lane drums | Four-lane drums and Pro Drums |
+| Five-lane drums | Five-lane drums |
+| Elite drum controls | Four-lane, Pro Drums and five-lane charts |
+| Current cooperative vocals | Solo, all harmonies together or an individual harmony part |
+
+Native Elite charts and Pro Guitar/Bass have no supported replay simulation path in the linked Core. They cannot produce verified standings. Six-fret completion follows the recorded orientation. Expert references use standard orientation.
+
+The replay-player rule also applies to recorded vocals. YARL does not separately check the origin version of an embedded vocal session. The pilot assumes Unity's default voice-activated Star Power setting. Completion uses the end of the last selected phrase. One cooperative vocal frame counts as one scoring slot even with multiple microphones. For an Expert reference, Unity assigns the bot one microphone per part through the last populated harmony index. This keeps fixed HARM2 and HARM3 playable independently of the human microphone count. Future reference caches must include the effective vocal selection alongside instrument and mode.
 
 ## Historical audit
 

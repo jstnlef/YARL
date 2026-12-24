@@ -1,6 +1,6 @@
 # Unity replay validation
 
-This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable Unity project copy with the YARG.Core submodule at replay v22 (`7b33e8a9`). Build the server against Core with both chart-only loading and replay v22 (`5f911ad3`). No session recorder, controller, game audio, existing scores or official setlist are needed.
+This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable Unity project copy with the YARG.Core submodule at replay v22 with the unison fix (`c894c3a5` or later). Build the server against the same Core revision. No session recorder, controller, game audio, existing scores or official setlist are needed.
 
 ## Run on macOS
 
@@ -25,7 +25,7 @@ The driver waits for a loopback address, checks the test catalog release, sends 
 
 ## Coverage and limits
 
-The test injects timed five-fret inputs through `BasePlayer.OnGameInput` on inactive Unity objects. It calls the unison handler and player engine updates directly, samples the same player score and bonus properties used by gameplay, then calls `GameManager.SaveReplay`. Each case uses a fresh engine and duplicate guitar parts for bands. Pause records are supplied directly. No hardware input, scene transitions, pause UI, audio synchronization or local database writes are exercised.
+The test injects timed guitar and drum inputs through `BasePlayer.OnGameInput` on inactive Unity objects. It calls the unison handler and player engine updates directly, samples the same player score and bonus properties used by gameplay, then calls `GameManager.SaveReplay`. Each case uses fresh engines. The instruments case pairs five-fret guitar with native six-fret guitar and Pro Drums. It checks individual points (200, 150, 180) and bonuses (0, 50, 60) for a total of 640. Other band cases use duplicate guitar parts. Pause records are supplied directly. No hardware input, scene transitions, pause UI, audio synchronization or local database writes are exercised.
 
 The Unity tests assert that the decoded v22 frames retain each player’s signed input calibration, then run ReplayAnalyzer directly on those frames at 30, 60, 120 and 144 FPS. No values are patched after loading. The HTTP check always uses the original Unity file. A passing Unity suite alone does not establish server parity.
 
