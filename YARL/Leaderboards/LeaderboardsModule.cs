@@ -22,6 +22,8 @@ public static class LeaderboardsModule
             .ValidateOnStart();
         services.AddSingleton<IOfficialSongCatalog, InMemoryOfficialSongCatalog>();
 
+        services.AddSingleton<ReplayVerifier>();
+
         return services;
     }
 

@@ -6,9 +6,12 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <InvariantGlobalization>true</InvariantGlobalization>
         <PublishAot>true</PublishAot>
+        <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+        <CoreProject Condition="'$(CoreProject)' == ''">../../YARG.Core/YARG.Core/YARG.Core.csproj</CoreProject>
     </PropertyGroup>
 
     <ItemGroup>
+        <ProjectReference Include="$(CoreProject)" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
     </ItemGroup>
 

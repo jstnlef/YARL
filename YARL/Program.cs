@@ -1,5 +1,6 @@
 using YARL.Infrastructure.Serialization;
 using YARL.Leaderboards;
+using YARL.Leaderboards.Endpoints;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 
@@ -12,6 +13,11 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    // Phase 0 accepts trusted local recordings only. No account or leaderboard writes.
+    if (builder.Configuration.GetValue<bool>("Leaderboards:EnableReplayVerification"))
+    {
+        RegisterReplayEndpoint.Map(app);
+    }
 }
 
 app.MapLeaderboards();
