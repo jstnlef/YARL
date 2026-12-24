@@ -9,82 +9,73 @@ using YARG.Core.Engine.Keys;
 using YARG.Core.Engine.Keys.Engines;
 using YARG.Core.Engine.Vocals;
 using YARG.Core.Game;
-using YARG.Core.Replays;
+using YARG.Core.Replays.Analyzer;
 
 namespace YARL.Verification;
 
 internal static class ExpertBandReference
 {
-    public static long? Calculate(SongChart chart, ReplayInfo info, ReplayFrame[] frames)
+    public static long? Calculate(ReplayAnalyzer analyzer)
     {
+        var chart = analyzer.Chart;
         var manager = new EngineManager();
-        // Keep duplicate parts and ignore player order and the difficulties actually played.
-        foreach (var frame in frames.OrderBy(f => f.Profile.CurrentInstrument).ThenBy(f => f.Profile.GameMode))
+        // Canonicalize only the reference. Keep duplicate slots and the recorded result order.
+        foreach (var slot in analyzer.Slots.OrderBy(s => s.Instrument).ThenBy(s => s.Mode)
+                     .ThenBy(s => (s as VocalReplaySlot)?.Session.EffectiveSelection))
         {
-            var profile = frame.Profile;
-            if (profile.GameMode == GameMode.Vocals)
+            var bot = slot.CloneProfile();
+            bot.CurrentDifficulty = Difficulty.Expert;
+            bot.IsBot = true;
+            bot.LeftyFlip = false;
+
+            if (slot is VocalReplaySlot vocals)
             {
-                var recorded = VocalReplaySessionResolver.Resolve(chart, info, frame);
-                // Match VocalsPlayer.GetLiveMicrophoneCount for bots. Mic i targets part i,
-                // so a one-mic HARM3 performance still needs three reference slots.
-                var parts = chart.GetVocalsTrack(recorded.SourceInstrument).Parts;
-                int slots = 1;
-                for (int i = 0; i < parts.Count; i++)
-                    if (parts[i].NotePhrases.Count > 0) slots = i + 1;
-                var session = new VocalSessionDefinition(recorded.EffectiveSelection, recorded.EffectiveSelection, slots);
-                var bot = profile.CloneForPlayback();
-                bot.CurrentDifficulty = Difficulty.Expert;
-                bot.IsBot = true;
-                if (RankedEligibility.DefaultParameters(bot, session) is not VocalsEngineParameters vocals)
+                var session = ExpertSession(chart, vocals.Session);
+                if (RankedEligibility.DefaultParameters(bot, session) is not VocalsEngineParameters parameters)
+                {
                     return null;
-                var vocal = VocalEngineFactory.Create(chart, bot, session, vocals, VocalEngineConsumer.Analyzer);
+                }
+                var vocal = VocalEngineFactory.Create(chart, bot, session, parameters, VocalEngineConsumer.Analyzer);
                 manager.Register(vocal.Engine, vocal.RegistrationTrack, vocal.RegistrationIndex,
                     chart, RockMeterPreset.Normal);
                 continue;
             }
-            var parameters = RankedEligibility.DefaultParameters(profile);
-            if (parameters is null) return null;
-            if (parameters is DrumsEngineParameters drums)
+
+            switch (slot, RankedEligibility.DefaultParameters(bot))
             {
-                if (!chart.GetDrumsTrack(profile.CurrentInstrument).TryGetDifficulty(Difficulty.Expert, out var track) || track.Notes.Count == 0)
-                    return null;
-                var notes = track.Clone();
-                notes.SetDrumActivationFlags(StarPowerActivationType.RightmostNote);
-                manager.Register(new YargDrumsEngine(notes, chart.SyncTrack, drums, true, profile.GameMode == GameMode.EliteDrums),
-                    notes, chart, RockMeterPreset.Normal);
-            }
-            else if (profile.CurrentInstrument == Instrument.ProKeys && parameters is KeysEngineParameters proKeys)
-            {
-                if (!chart.ProKeys.TryGetDifficulty(Difficulty.Expert, out var track) || track.Notes.Count == 0)
-                    return null;
-                var notes = track.Clone();
-                manager.Register(new YargProKeysEngine(notes, chart.SyncTrack, proKeys, true),
-                    notes, chart, RockMeterPreset.Normal);
-            }
-            else if (profile.GameMode == GameMode.SixFretGuitar && parameters is GuitarEngineParameters six)
-            {
-                var instrument = profile.CurrentInstrument;
-                var part = instrument.IsSixFret() ? chart.GetSixFretTrack(instrument) : chart.GetFiveFretTrack(instrument);
-                if (!part.TryGetDifficulty(Difficulty.Expert, out var track) || track.Notes.Count == 0)
-                    return null;
-                // Always use the standard orientation for a lineup's reference.
-                var notes = chart.GetSixFretPlayableDifficulty(instrument, Difficulty.Expert).Clone();
-                manager.Register(new YargSixFretGuitarEngine(notes, chart.SyncTrack, six, true),
-                    notes, chart, RockMeterPreset.Normal);
-            }
-            else
-            {
-                var part = chart.GetFiveFretTrack(profile.CurrentInstrument);
-                if (!part.TryGetDifficulty(Difficulty.Expert, out var track) || track.Notes.Count == 0)
-                    return null;
-                var notes = track.Clone();
-                if (parameters is GuitarEngineParameters guitar)
-                    manager.Register(new YargFiveFretGuitarEngine(notes, chart.SyncTrack, guitar, true),
+                case (InstrumentReplaySlot<DrumNote> drums, DrumsEngineParameters parameters)
+                    when ExpertPart(drums) is { } notes:
+                {
+                    notes.SetDrumActivationFlags(StarPowerActivationType.RightmostNote);
+                    manager.Register(new YargDrumsEngine(notes, chart.SyncTrack, parameters, true, slot.Mode == GameMode.EliteDrums),
                         notes, chart, RockMeterPreset.Normal);
-                else if (parameters is KeysEngineParameters keys)
-                    manager.Register(new YargFiveLaneKeysEngine(notes, chart.SyncTrack, keys, true),
+                    break;
+                }
+                case (InstrumentReplaySlot<ProKeysNote> keys, KeysEngineParameters parameters)
+                    when ExpertPart(keys) is { } notes:
+                {
+                    manager.Register(new YargProKeysEngine(notes, chart.SyncTrack, parameters, true),
                         notes, chart, RockMeterPreset.Normal);
-                else return null;
+                    break;
+                }
+                case (InstrumentReplaySlot<GuitarNote> guitar, GuitarEngineParameters parameters)
+                    when ExpertPart(guitar) is { } notes:
+                {
+                    GuitarEngine engine = slot.Mode == GameMode.SixFretGuitar
+                        ? new YargSixFretGuitarEngine(notes, chart.SyncTrack, parameters, true)
+                        : new YargFiveFretGuitarEngine(notes, chart.SyncTrack, parameters, true);
+                    manager.Register(engine, notes, chart, RockMeterPreset.Normal);
+                    break;
+                }
+                case (InstrumentReplaySlot<GuitarNote> keys, KeysEngineParameters parameters)
+                    when ExpertPart(keys) is { } notes:
+                {
+                    manager.Register(new YargFiveLaneKeysEngine(notes, chart.SyncTrack, parameters, true),
+                        notes, chart, RockMeterPreset.Normal);
+                    break;
+                }
+                default:
+                    return null;
             }
         }
 
@@ -103,5 +94,26 @@ internal static class ExpertBandReference
             total += (long)stats.TotalScore + stats.BandBonusScore;
         }
         return total > 0 ? total : null;
+    }
+
+    private static InstrumentDifficulty<T>? ExpertPart<T>(InstrumentReplaySlot<T> slot) where T : Note<T>
+    {
+        var part = slot.GetPart(Difficulty.Expert, leftyFlip: false);
+        return part is { Notes.Count: > 0 } ? part.Clone() : null;
+    }
+
+    private static VocalSessionDefinition ExpertSession(SongChart chart, VocalSessionDefinition recorded)
+    {
+        // Bot mic i targets part i, so a one-mic HARM3 performance still needs three reference slots.
+        var parts = chart.GetVocalsTrack(recorded.SourceInstrument).Parts;
+        int microphones = 1;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            if (parts[i].NotePhrases.Count > 0)
+            {
+                microphones = i + 1;
+            }
+        }
+        return new VocalSessionDefinition(recorded.EffectiveSelection, recorded.EffectiveSelection, microphones);
     }
 }

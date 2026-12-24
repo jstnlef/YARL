@@ -1,4 +1,3 @@
-using YARG.Core.Chart;
 using YARG.Core.Replays;
 using YARG.Core.Replays.Analyzer;
 using YARL.Catalog;
@@ -60,15 +59,15 @@ internal sealed class ReplayVerifier(
 
         AnalysisResult[] results;
         RankedEligibility policy;
-        SongChart chart;
+        ReplayAnalyzer analyzer;
         try
         {
             if (catalog.OpenForVerification(hash) is not { } loadedChart)
                 return (null, "chart_unavailable");
-            chart = loadedChart;
+            analyzer = new ReplayAnalyzer(loadedChart, info, data);
             // Evaluate the original parameters before simulation mutates engine state.
-            policy = RankedEligibility.Evaluate(chart, info, data);
-            results = ReplayAnalyzer.AnalyzeReplay(chart, info, data);
+            policy = RankedEligibility.Evaluate(analyzer);
+            results = analyzer.Analyze();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -88,15 +87,15 @@ internal sealed class ReplayVerifier(
         for (var i = 0; i < results.Length; i++)
         {
             var result = results[i];
-            var profile = data.Frames[i].Profile;
+            var slot = analyzer.Slots[i];
             var score = result.ResultStats.TotalScore;
             playerTotal += score;
             bandBonus += result.ResultStats.BandBonusScore;
             // Frame stats omit coda bonuses. The player summary includes them.
             var match = result.Passed && info.Stats[i].Score == score &&
                         result.OriginalStats.BandBonusScore == result.ResultStats.BandBonusScore;
-            players[i] = new(i, profile.CurrentInstrument.ToString(), profile.GameMode.ToString(),
-                profile.CurrentDifficulty.ToString(), info.Stats[i].Score, score,
+            players[i] = new(i, slot.Instrument.ToString(), slot.Mode.ToString(),
+                slot.Difficulty.ToString(), info.Stats[i].Score, score,
                 result.OriginalStats.BandBonusScore, result.ResultStats.BandBonusScore, match);
         }
 
@@ -109,7 +108,7 @@ internal sealed class ReplayVerifier(
         {
             try
             {
-                reference = ExpertBandReference.Calculate(chart, info, data.Frames);
+                reference = ExpertBandReference.Calculate(analyzer);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

@@ -5,7 +5,7 @@ using YARG.Core.Engine;
 using YARG.Core.Engine.Drums;
 using YARG.Core.Engine.Vocals;
 using YARG.Core.Game;
-using YARG.Core.Replays;
+using YARG.Core.Replays.Analyzer;
 
 namespace YARL.Verification;
 
@@ -22,8 +22,9 @@ internal sealed class RankedEligibility
     public void Reject(string reason) => _violations.Add(reason);
     public void Unresolved(string reason) => _unknowns.Add(reason);
 
-    public static RankedEligibility Evaluate(SongChart chart, ReplayInfo info, ReplayData data)
+    public static RankedEligibility Evaluate(ReplayAnalyzer analyzer)
     {
+        var info = analyzer.Info;
         var policy = new RankedEligibility();
         if (info.SongSpeed != 1) policy.Reject("nonstandard_speed");
 
@@ -37,26 +38,23 @@ internal sealed class RankedEligibility
             if (i - start + 1 > 3) policy.Reject("excessive_pauses");
         }
 
-        for (var i = 0; i < data.PlayerCount; i++)
+        for (var i = 0; i < analyzer.Slots.Count; i++)
         {
-            var frame = data.Frames[i];
-            var profile = frame.Profile;
+            var slot = analyzer.Slots[i];
+            var profile = slot.CloneProfile();
             if (profile.CurrentModifiers != 0) policy.Reject("modifiers");
             if (profile.IsBot) policy.Reject("bot");
             if (info.Stats[i].IsReplayPlayer) policy.Reject("replay_player");
             if (profile.EnginePreset != EnginePreset.Default.Id) policy.Reject("nondefault_preset");
-            if (data.GetRockMeterPreset(profile.RockMeterPreset) is not null)
+            if (slot.CustomRockMeter != null)
                 policy.Unresolved("custom_rock_meter");
 
-            if (frame.EngineParameters.SongSpeed != 1)
+            if (slot.Parameters.SongSpeed != 1)
             {
                 policy.Reject("nonstandard_speed");
                 continue;
             }
-            var session = profile.GameMode is GameMode.Vocals or GameMode.PartyVocals
-                ? VocalReplaySessionResolver.Resolve(chart, info, frame)
-                : null;
-            var matches = MatchesDefault(frame, session);
+            var matches = MatchesDefault(profile, slot);
             if (matches is null)
             {
                 policy.Unresolved("parameters_unchecked");
@@ -64,18 +62,14 @@ internal sealed class RankedEligibility
             }
             if (!matches.Value) policy.Reject("nondefault_parameters");
 
-            var difficulty = profile.CurrentDifficulty;
-            var instrument = profile.CurrentInstrument;
-            var (count, end) = profile.GameMode switch
+            var (count, end) = slot switch
             {
-                GameMode.Vocals when session != null => VocalBounds(chart, session, profile),
-                GameMode.FourLaneDrums or GameMode.FiveLaneDrums or GameMode.EliteDrums =>
-                    PartBounds(chart.GetDrumsTrack(instrument).GetDifficulty(difficulty)),
-                GameMode.SixFretGuitar =>
-                    PartBounds(chart.GetSixFretPlayableDifficulty(instrument, difficulty, profile.LeftyFlip)),
-                GameMode.ProKeys when instrument == Instrument.ProKeys =>
-                    PartBounds(chart.ProKeys.GetDifficulty(difficulty)),
-                _ => PartBounds(chart.GetFiveFretTrack(instrument).GetDifficulty(difficulty))
+                VocalReplaySlot vocals => (vocals.Parts.Sum(p => p.NotePhrases.Count),
+                    vocals.Parts.Max(p => p.GetLastNoteEndTime())),
+                InstrumentReplaySlot<DrumNote> drums => PartBounds(drums.PlayedPart),
+                InstrumentReplaySlot<ProKeysNote> keys => PartBounds(keys.PlayedPart),
+                InstrumentReplaySlot<GuitarNote> guitar => PartBounds(guitar.PlayedPart),
+                _ => throw new InvalidOperationException("Unknown replay slot.")
             };
             if (count == 0) policy.Reject("empty_part");
             if (info.ReplayLength < end) policy.Reject("incomplete_part");
@@ -85,14 +79,6 @@ internal sealed class RankedEligibility
 
     private static (int, double) PartBounds<T>(InstrumentDifficulty<T> part) where T : Note<T> =>
         (part.Notes.Count, part.GetLastNoteEndTime());
-
-    private static (int, double) VocalBounds(SongChart chart, VocalSessionDefinition session, YargProfile profile)
-    {
-        if (!VocalChartSelector.TryResolve(chart, session.EffectiveSelection, out var selected) ||
-            selected != session.EffectiveSelection) return (0, 0);
-        var parts = VocalChartSelector.PrepareParts(chart, selected, profile);
-        return (parts.Sum(p => p.NotePhrases.Count), parts.Max(p => p.GetLastNoteEndTime()));
-    }
 
     // These are the Unity track thresholds, including five-lane keys on guitar and bass.
     internal static BaseEngineParameters? DefaultParameters(YargProfile profile, VocalSessionDefinition? session = null)
@@ -129,12 +115,12 @@ internal sealed class RankedEligibility
         };
     }
 
-    private static bool? MatchesDefault(ReplayFrame frame, VocalSessionDefinition? session)
+    private static bool? MatchesDefault(YargProfile profile, ReplaySlot slot)
     {
-        var expected = DefaultParameters(frame.Profile, session);
+        var expected = DefaultParameters(profile, (slot as VocalReplaySlot)?.Session);
         if (expected is null) return null;
         expected.SongSpeed = expected.HitWindow.Scale = 1;
-        return Serialize(expected).AsSpan().SequenceEqual(Serialize(frame.EngineParameters));
+        return Serialize(expected).AsSpan().SequenceEqual(Serialize(slot.Parameters));
     }
 
     private static byte[] Serialize(BaseEngineParameters parameters)

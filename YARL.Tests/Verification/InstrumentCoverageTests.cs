@@ -6,6 +6,7 @@ using YARG.Core.Engine.Guitar;
 using YARG.Core.Engine.Keys;
 using YARG.Core.Game;
 using YARG.Core.Replays;
+using YARG.Core.Replays.Analyzer;
 using YARL.Verification;
 
 namespace YARL.Tests.Verification;
@@ -45,20 +46,32 @@ public sealed class InstrumentCoverageTests
         };
         var frame = new ReplayFrame(profile, parameters, stats, []);
         var data = new ReplayData(new(), new(), new(), true, [frame], []);
-        ReplayInfo Info(double length) => new("", "", ReplayIO.REPLAY_VERSIONS.CURRENT, ReplayIO.ENGINE_VERSION,
+        ReplayInfo Info(double length, int count = 1) => new("", "", ReplayIO.REPLAY_VERSIONS.CURRENT, ReplayIO.ENGINE_VERSION,
             default, "", "", "", default, default, 1, length, 0, default, [], false,
-            [stats.ConstructReplayStats("Player", false)]);
+            Enumerable.Range(0, count).Select(i => stats.ConstructReplayStats($"Player {i}", false)).ToArray());
 
         AddPart(Difficulty.Hard);
-        Assert.Contains("incomplete_part", RankedEligibility.Evaluate(chart, Info(.9), data).Reasons);
-        Assert.True(RankedEligibility.Evaluate(chart, Info(3), data).Passes);
-        Assert.Null(ExpertBandReference.Calculate(chart, Info(3), [frame, frame]));
+        var truncated = new ReplayAnalyzer(chart, Info(.9), data);
+        Assert.Contains("incomplete_part", RankedEligibility.Evaluate(truncated).Reasons);
+        var solo = new ReplayAnalyzer(chart, Info(3), data);
+        Assert.True(RankedEligibility.Evaluate(solo).Passes);
+        Assert.Null(ExpertBandReference.Calculate(solo));
+
         AddPart(Difficulty.Expert);
-        var score = ExpertBandReference.Calculate(chart, Info(3), [frame, frame]);
+        var band = new ReplayAnalyzer(chart, Info(3, 2), new ReplayData(new(), new(), new(), true, [frame, frame], []));
+        Assert.Equal(2, band.Slots.Count);
+        Assert.NotSame(band.Slots[0], band.Slots[1]);
+        var score = ExpertBandReference.Calculate(band);
         Assert.True(score > 0);
-        Assert.Equal(score, ExpertBandReference.Calculate(chart, Info(3), [frame, frame]));
+        Assert.Equal(2 * ExpertBandReference.Calculate(solo), score);
+        Assert.Equal(Difficulty.Hard, profile.CurrentDifficulty);
+        Assert.False(profile.IsBot);
+
         parameters.StarMultiplierThresholds[0] = 2;
-        Assert.Contains("nondefault_parameters", RankedEligibility.Evaluate(chart, Info(3), data).Reasons);
+        Assert.Contains("nondefault_parameters", RankedEligibility.Evaluate(new ReplayAnalyzer(chart, Info(3), data)).Reasons);
+        profile.GameMode = GameMode.Vocals;
+        profile.CurrentInstrument = Instrument.PartyVocals;
+        Assert.Equal(score, ExpertBandReference.Calculate(band));
 
         void AddPart(Difficulty difficulty)
         {

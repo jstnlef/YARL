@@ -55,13 +55,17 @@ public sealed class VocalCoverageTests
             Assert.True(result.Passed, result.StatLog);
             Assert.Equal(live.TotalScore, result.ResultStats.TotalScore);
         }
-        var policy = RankedEligibility.Evaluate(chart, info, data);
+        var analyzer = new ReplayAnalyzer(chart, info, data);
+        var slot = Assert.IsType<VocalReplaySlot>(Assert.Single(analyzer.Slots));
+        Assert.Equal(selection, slot.Session.EffectiveSelection);
+        Assert.Equal(microphones, slot.Session.MicCount);
+        var policy = RankedEligibility.Evaluate(analyzer);
         Assert.True(policy.Passes, string.Join(", ", policy.Reasons));
-        Assert.Equal(2000, ExpertBandReference.Calculate(chart, info, [frame]));
+        Assert.Equal(2000, ExpertBandReference.Calculate(analyzer));
         Assert.False(frame.Profile.IsBot);
 
         info.Stats[0] = live.ConstructReplayStats("Player", true);
-        var assisted = RankedEligibility.Evaluate(chart, info, data);
+        var assisted = RankedEligibility.Evaluate(new ReplayAnalyzer(chart, info, data));
         Assert.Equal("ineligible", assisted.Decision);
         Assert.Contains("replay_player", assisted.Reasons);
 
