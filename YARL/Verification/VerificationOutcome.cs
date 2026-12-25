@@ -1,4 +1,5 @@
 using YARG.Core;
+using YARG.Core.Chart;
 using YARL.Catalog;
 
 namespace YARL.Verification;
@@ -62,4 +63,5 @@ internal sealed record PlayerAssessment(
     int CalculatedScore,
     int RecordedBandBonus,
     int CalculatedBandBonus,
-    bool StatsMatch);
+    bool StatsMatch,
+    VocalChartSelection? VocalSelection);

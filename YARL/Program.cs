@@ -2,6 +2,7 @@ using YARL.Api;
 using YARL.Catalog;
 using YARL.Cli;
 using YARL.Provider;
+using YARL.Standings;
 using YARL.Verification;
 
 if (args is ["catalog", ..])
@@ -21,6 +22,11 @@ builder.Services.AddOptions<OfficialSongCatalogOptions>()
 builder.Services.AddSingleton<SongCatalog>();
 builder.Services.AddSingleton(ValidatorVersion.ForCurrentBuild());
 builder.Services.AddSingleton<ReplayVerifier>();
+
+if (builder.Configuration["Leaderboards:StandingsDatabase"] is { Length: > 0 } database)
+{
+    builder.Services.AddSingleton(new StandingsStore(database));
+}
 
 var app = builder.Build();
 // Validate the activated releases before serving requests.

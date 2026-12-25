@@ -163,7 +163,8 @@ internal sealed class ReplayVerifier(
                         result.OriginalStats.BandBonusScore == result.ResultStats.BandBonusScore;
             players[i] = new(i, slot.Instrument, slot.Mode,
                 slot.Difficulty, info.Stats[i].Score, score,
-                result.OriginalStats.BandBonusScore, result.ResultStats.BandBonusScore, match);
+                result.OriginalStats.BandBonusScore, result.ResultStats.BandBonusScore, match,
+                (slot as VocalReplaySlot)?.Session.EffectiveSelection);
         }
 
         return (players, playerTotal, bandBonus);

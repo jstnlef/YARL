@@ -1,0 +1,236 @@
+using Microsoft.Data.Sqlite;
+using YARG.Core;
+using YARG.Core.Chart;
+using YARL.Catalog;
+using YARL.Standings;
+using YARL.Verification;
+
+namespace YARL.Tests.Standings;
+
+public sealed class StandingsStoreTests : IDisposable
+{
+    private static readonly SongHash Song = new(TestApiFactory.KnownSongHash);
+    private static readonly ValidatorVersion Validator = ValidatorVersion.ForCurrentBuild();
+    private static readonly Part Guitar = new(GameMode.FiveFretGuitar, Instrument.FiveFretGuitar, Difficulty.Expert);
+    private static readonly Board Solo = new(Song, Validator.Ruleset, Guitar);
+    private static readonly Board Band = new(Song, Validator.Ruleset);
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
+    private readonly string _path;
+    private readonly StandingsStore _store;
+
+    public StandingsStoreTests()
+    {
+        _path = Path.Combine(_root.FullName, "standings.sqlite");
+        _store = new(_path);
+    }
+
+    public void Dispose() => _root.Delete(true);
+
+    private static AuthorizedSubmission Request(params string?[] accounts) =>
+        new(Guid.NewGuid(), Validator.Ruleset, [1, 2, 3], [.. accounts]);
+
+    private static PerformanceAssessment Assessment(int score, long? reference = null, int count = 1,
+        int bonus = 0, Part? first = null)
+    {
+        var players = new PlayerAssessment[count];
+        for (var i = 0; i < count; i++)
+        {
+            var part = i == 0 ? first ?? Guitar : Guitar;
+            var points = i == 0 ? score : 0;
+            var extra = i == 0 ? bonus : 0;
+            players[i] = new(i, part.Instrument, part.Mode, part.Difficulty, points, points, extra, extra, true,
+                part.VocalSelection);
+        }
+        ExpertReference expert = reference.HasValue ? new ExpertScore(reference.Value) : new NotApplicable();
+        return new(Song, new string('a', 64), Validator.ReplayVersion, Validator.EngineVersion, Validator,
+            true, score, score, bonus, expert, players, new(EligibilityStatus.Eligible, []));
+    }
+
+    [Fact]
+    public void FirstBestWinsTiesAndOldReceiptsSurviveRestart()
+    {
+        var first = _store.Record(Request("Alice"), Assessment(300));
+        var tie = _store.Record(Request("Alice"), Assessment(300));
+        var lower = Request("Alice");
+        var original = _store.Record(lower, Assessment(100));
+        Assert.True(first.PersonalBest);
+        Assert.False(tie.PersonalBest);
+        Assert.False(original.PersonalBest);
+        Assert.Equal(first.SubmissionId, original.Standing!.EntryId);
+        Assert.Equal(first.SubmissionId, tie.Standing!.EntryId);
+        _store.Record(Request("Bob"), Assessment(500));
+        var improved = _store.Record(Request("Alice"), Assessment(400));
+        Assert.Equal(2, improved.Standing!.Rank);
+
+        var reopened = new StandingsStore(_path);
+        var retry = reopened.Find(lower)!;
+        Assert.Equal(original.SubmissionId, retry.SubmissionId);
+        Assert.Equal(1, retry.Standing!.Rank);
+        Assert.Equal(300, retry.Standing.Score);
+        Assert.Equal([500L, 400L], reopened.ReadBoard(Solo).Entries.Select(e => e.Score));
+    }
+
+    [Fact]
+    public void PaginationPreservesTiesAndSnapshotAcrossNewSubmissions()
+    {
+        _store.Record(Request("Alice"), Assessment(400));
+        _store.Record(Request("Bob"), Assessment(400));
+        _store.Record(Request("Charlie"), Assessment(200));
+        var page = _store.ReadBoard(Solo, 1);
+        Assert.Equal("Alice", Assert.Single(page.Entries).Slots.Single().AccountId);
+        Assert.NotNull(page.Next);
+        _store.Record(Request("Charlie"), Assessment(600));
+        _store.Record(Request("Dave"), Assessment(500));
+        var rest = _store.ReadBoard(Solo, 2, page.Next);
+        Assert.Equal([1, 3], rest.Entries.Select(e => e.Rank));
+        Assert.Equal([400L, 200L], rest.Entries.Select(e => e.Score));
+        Assert.Null(rest.Next);
+        Assert.Equal([1, 2, 3, 3], _store.ReadBoard(Solo).Entries.Select(e => e.Rank));
+        Assert.Throws<ArgumentException>(() => _store.ReadBoard(Band, 1, page.Next));
+    }
+
+    [Fact]
+    public void BandIdentityIgnoresOrderAndPartsButPreservesGuestCountAndOriginalAssignments()
+    {
+        var easy = Guitar with { Difficulty = Difficulty.Easy };
+        _store.Record(Request("Alice", "Bob", null), Assessment(100, 200, 3));
+        var improved = _store.Record(Request(null, "Bob", "Alice"), Assessment(190, 200, 3, 30, easy));
+        _store.Record(Request("Alice", "Bob"), Assessment(110, 100, 2));
+        _store.Record(Request("Alice", "Bob", null, null), Assessment(400, 500, 4));
+        var board = _store.ReadBoard(Band);
+        Assert.Equal([1, 1, 3], board.Entries.Select(e => e.Rank));
+        var entry = board.Entries[0];
+        Assert.True(improved.PersonalBest);
+        Assert.Equal(220, entry.Score);
+        Assert.Equal(200, entry.ExpertReferenceScore);
+        Assert.Equal([null, "Bob", "Alice"], entry.Slots.Select(s => s.AccountId));
+        Assert.Equal([easy, Guitar, Guitar], entry.Slots.Select(s => s.Part));
+        Assert.Equal(30, entry.Slots[0].BandBonus);
+        Assert.Empty(_store.ReadBoard(Solo).Entries);
+    }
+
+    [Fact]
+    public void ExactRatiosBreakFloatingPointTiesWithoutOverflow()
+    {
+        var lower = new Result(1, "A", long.MaxValue, long.MaxValue);
+        var higher = new Result(2, "B", long.MaxValue, long.MaxValue - 1);
+        Assert.Equal([2L, 1L], Ranking.Rank([lower, higher]).Select(e => e.Result.Id));
+        _store.Record(Request("A", null), Assessment(1, long.MaxValue, 2));
+        _store.Record(Request("B", null), Assessment(1, long.MaxValue - 1, 2));
+        Assert.Equal(["B", "A"], _store.ReadBoard(Band).Entries.Select(e => e.Slots[0].AccountId));
+    }
+
+    [Fact]
+    public void SoloBoardsSeparateModePartDifficultyVocalSelectionSongAndRuleset()
+    {
+        Part[] parts =
+        [
+            Guitar, Guitar with { Mode = GameMode.ProKeys }, Guitar with { Instrument = Instrument.FiveFretBass },
+            Guitar with { Difficulty = Difficulty.Hard },
+            new(GameMode.Vocals, Instrument.Harmony, Difficulty.Expert, VocalChartSelection.Harm1),
+            new(GameMode.Vocals, Instrument.Harmony, Difficulty.Expert, VocalChartSelection.Harm2)
+        ];
+        foreach (var part in parts)
+        {
+            _store.Record(Request("A"), Assessment(100, first: part));
+        }
+        foreach (var part in parts)
+        {
+            var entry = Assert.Single(_store.ReadBoard(Solo with { Solo = part }).Entries);
+            Assert.Equal(part, Assert.Single(entry.Slots).Part);
+        }
+        Assert.Empty(_store.ReadBoard(Solo with { Song = new(TestApiFactory.UnknownSongHash) }).Entries);
+        Assert.Empty(_store.ReadBoard(Solo with { Ruleset = "next" }).Entries);
+    }
+
+    [Fact]
+    public void RetriesBindExactBytesRulesetAndOrderedClaims()
+    {
+        var request = Request("A", null, "B");
+        var assessment = Assessment(100, 200, 3);
+        var decision = _store.Record(request, assessment);
+        Assert.Equal(decision.SubmissionId, _store.Record(request, assessment).SubmissionId);
+        AuthorizedSubmission[] changes =
+        [
+            new(request.Key, request.Ruleset, [1, 2], request.Accounts),
+            new(request.Key, "other", [1, 2, 3], request.Accounts),
+            new(request.Key, request.Ruleset, [1, 2, 3], "B", null, "A"),
+            new(request.Key, request.Ruleset, [1, 2, 3], "A", null, null)
+        ];
+        foreach (var changed in changes)
+        {
+            Assert.Throws<SubmissionConflictException>(() => _store.Record(changed, assessment));
+        }
+        Assert.Throws<ArgumentException>(() => Request(null, null));
+        Assert.Throws<ArgumentException>(() => Request("A", "A"));
+    }
+
+    [Fact]
+    public void RejectionsAreDurableButUnresolvedAttemptsReceiveNoDecision()
+    {
+        var request = Request("Alice");
+        var attempt = Assessment(500);
+        Assert.Throws<InvalidOperationException>(() => _store.Record(request, attempt with
+        {
+            ReplayEligibility = new(EligibilityStatus.Indeterminate, [EligibilityReason.ParametersUnchecked])
+        }));
+        Assert.Throws<ArgumentException>(() => _store.Record(request, attempt with { CatalogManifestSha256 = null }));
+        Assert.Throws<ArgumentException>(() => _store.Record(request, attempt with { ScoreVerified = false }));
+        Assert.Throws<ArgumentException>(() => _store.Record(request, Assessment(100, 200, 2)));
+        Assert.Throws<ArgumentException>(() => _store.Record(Request("A", null), Assessment(100, 0, 2)));
+        Assert.Null(_store.Find(request));
+        _store.Record(request, attempt with
+        {
+            ReplayEligibility = new(EligibilityStatus.Ineligible, [EligibilityReason.Bot])
+        });
+        var retry = new StandingsStore(_path).Find(request)!;
+        Assert.Null(retry.Standing);
+        Assert.Equal([EligibilityReason.Bot], retry.Reasons);
+        Assert.Empty(_store.ReadBoard(Solo).Entries);
+    }
+
+    [Fact]
+    public async Task ConcurrentRetriesProduceOneDecision()
+    {
+        var request = Request("Alice");
+        var other = new StandingsStore(_path);
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
+            Task.Run(() => (i % 2 == 0 ? _store : other).Record(request, Assessment(100)),
+                TestContext.Current.CancellationToken)));
+        Assert.Single(results.Select(d => d.SubmissionId).Distinct());
+    }
+
+    [Fact]
+    public void DoesNotAdoptAnUnrelatedDatabase()
+    {
+        var other = Path.Combine(_root.FullName, "other.sqlite");
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = other, Pooling = false }.ToString());
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "CREATE TABLE existing(value TEXT)";
+        command.ExecuteNonQuery();
+
+        Assert.Throws<InvalidOperationException>(() => new StandingsStore(other));
+        command.CommandText = "SELECT name FROM sqlite_schema";
+        Assert.Equal("existing", command.ExecuteScalar());
+        command.CommandText = "PRAGMA application_id";
+        Assert.Equal(0L, command.ExecuteScalar());
+    }
+
+    [Fact]
+    public void SlotWriteFailureRollsBackTheEntireDecision()
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _path, Pooling = false }.ToString());
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER fail_second BEFORE INSERT ON submission_slots WHEN NEW.slot = 1
+            BEGIN SELECT RAISE(ABORT, 'forced failure'); END;
+            """;
+        command.ExecuteNonQuery();
+        var request = Request("A", "B");
+        Assert.Throws<SqliteException>(() => _store.Record(request, Assessment(200, 200, 2)));
+        Assert.Null(_store.Find(request));
+        Assert.Empty(_store.ReadBoard(Band).Entries);
+    }
+}

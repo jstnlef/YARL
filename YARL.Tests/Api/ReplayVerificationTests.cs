@@ -18,6 +18,7 @@ using YARG.Core.Song;
 using YARG.Core.Song.Cache;
 using YARL.Api;
 using YARL.Catalog;
+using YARL.Standings;
 using YARL.Verification;
 
 namespace YARL.Tests.Api;
@@ -380,6 +381,34 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         File.AppendAllText(Path.Combine(output, entry.SongHash, "song.ini"), "hopo_frequency = 11");
         using var changed = await Upload(client, bytes);
         await AssertProblem(changed, HttpStatusCode.ServiceUnavailable, "chart_unavailable", retryable: true);
+    }
+
+    [Fact]
+    public async Task LocalAnalysisNeverCreditsAnAttemptEvenWithStandingsConfigured()
+    {
+        var song = CreateSong();
+        var bytes = CreateReplay(song, 2, false);
+        var path = Path.Combine(_root.FullName, "attempt.replay");
+        File.WriteAllBytes(path, bytes);
+        var output = Path.Combine(_root.FullName, "release");
+        OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output);
+        var database = Path.Combine(_root.FullName, "standings.sqlite");
+        using var original = Activate(output);
+        using var server = original.WithWebHostBuilder(builder =>
+            builder.UseSetting("Leaderboards:StandingsDatabase", database));
+        using var client = server.CreateClient();
+        using var response = await Upload(client, bytes);
+        response.EnsureSuccessStatusCode();
+        var store = server.Services.GetRequiredService<StandingsStore>();
+        var assessment = Verify(server, path);
+        var board = Board.From(assessment);
+        Assert.Empty(store.ReadBoard(board).Entries);
+
+        var request = new AuthorizedSubmission(Guid.NewGuid(), board.Ruleset, bytes, "Alice", null);
+        store.Record(request, assessment);
+        var entry = Assert.Single(new StandingsStore(database).ReadBoard(board).Entries);
+        Assert.Equal(assessment.CalculatedBandScore, entry.Score);
+        Assert.Equal(assessment.ExpertReferenceScore, entry.ExpertReferenceScore);
     }
 
     [Fact]
