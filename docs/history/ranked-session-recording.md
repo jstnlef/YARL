@@ -1,6 +1,6 @@
 # Ranked session recording
 
-**Deferred design.** The [official pilot](ranked-replay-eligibility.md) uses standard replays. Revisit this proposal only if the provider needs evidence of events missing from the final file. The design below describes that alternative, including its proposed tests. See the [glossary](../GLOSSARY.md) for terminology.
+**Deferred design.** The [local pilot](../ranked-replay-eligibility.md) uses standard replays. Revisit this proposal only if the provider needs evidence of events missing from the final file. The design below describes that alternative, including its proposed tests. See the [glossary](../../GLOSSARY.md) for terminology.
 
 Record one **attempt** per song play, regardless of network availability or provider choice. Keep its gameplay evidence with the replay. A provider decides whether it will rank that attempt and whom it can credit.
 
@@ -31,7 +31,7 @@ Pause is a state within an attempt. Snapshot is a kind of output. Eligibility is
 
 ## Proposed replay extension
 
-Use a versioned, length-delimited section after the existing frame-time array in the replay **payload**. This keeps evidence with the exact inputs it describes and under the existing payload checksum. A separate companion file could be lost when someone moves a replay. The cost of embedding is a replay format bump and older readers rejecting the new format. Use the next available version (22 at the audited revision), subject to coordination with Core. Keep engine and profile versions independent.
+Use a versioned, length-delimited section after the existing frame-time array in the replay **payload**. This keeps evidence with the exact inputs it describes and under the existing payload checksum. A separate companion file could be lost when someone moves a replay. The cost of embedding is a replay format bump and older readers rejecting the new format. Replay 22 shipped without this extension. Any future format change needs a new version coordinated with Core. Keep engine and profile versions independent.
 
 The following is a logical schema. The existing binary replay conventions apply. No JSON copy of the inputs or per-frame telemetry is needed.
 
@@ -106,7 +106,7 @@ Start with a single live five-fret guitar slot on the guitar part, one approved 
 
 Allow ordinary pauses and fixed calibration in the prototype. Record actual rewinds and local invalidations. Treat No Fail set before play as a separate policy decision from changing it mid-song. Until the provider chooses limits for rewinds and No Fail, return an explicit unresolved finding for affected runs. Never infer a final policy from the local score database.
 
-The [band comparison](ranked-replay-eligibility.md#band-comparison), [offline play](ranked-replay-eligibility.md#offline-play-and-ownership) and [band attribution](ranked-replay-eligibility.md#band-attribution) decisions apply independently of this recording proposal.
+The [band comparison](../ranked-replay-eligibility.md#band-comparison), [offline play](../ranked-replay-eligibility.md#offline-play-and-ownership) and [band attribution](../ranked-replay-eligibility.md#band-attribution) decisions apply independently of this recording proposal.
 
 ## Integration and acceptance tests
 
@@ -138,4 +138,4 @@ Core owns immutable records, lifecycle checks, binary reading and writing, plus 
 
 ### Source anchors
 
-At YARG `e9417444f`, see `Assets/Script/Gameplay/GameManager.Loading.cs:290–319,462–519` for effective initial state, `GameManager.cs:435–453,498–519,576–595,705–729,919–979,1080–1150` for transitions and saves, and `Assets/Script/Gameplay/Player/BasePlayer.cs:406–419` for adjusted input timestamps. At Core `cc706de3`, see `YARG.Core/Replays/ReplayData.cs:33–102` for the payload, `ReplayIO.cs:31–49,235–263` for version and checksum boundaries, and `ReplayFrame.cs:131–156` for the existing slot data. The [audit](ranked-replay-eligibility.md) covers the remaining evidence and the Discord policy discussion.
+At YARG `e9417444f`, see `Assets/Script/Gameplay/GameManager.Loading.cs:290–319,462–519` for effective initial state, `GameManager.cs:435–453,498–519,576–595,705–729,919–979,1080–1150` for transitions and saves, and `Assets/Script/Gameplay/Player/BasePlayer.cs:406–419` for adjusted input timestamps. At Core `cc706de3`, see `YARG.Core/Replays/ReplayData.cs:33–102` for the payload, `ReplayIO.cs:31–49,235–263` for version and checksum boundaries, and `ReplayFrame.cs:131–156` for the existing slot data. The [audit](eligibility-audit.md) covers the remaining evidence and the Discord policy discussion.

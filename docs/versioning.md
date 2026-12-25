@@ -1,8 +1,8 @@
-# Official leaderboard version policy
+# Proposed leaderboard version policy
 
-The pilot accepts **one replay format and engine version pair at a time**. Start with replay 22 and engine 10 under `official-default-v1`. Keep existing scores on the same board while performances remain comparable. Launch without historical backfill.
+The local pilot accepts **replay 22 and engine 10** under `official-default-v1`. The ruleset name identifies a scoring policy in this prototype.
 
-**Provisional pilot decision.** Use a hard cutoff for new submissions. Revisit this with the team before public rollout, especially for offline attempts completed before an upgrade and uploaded afterward.
+**Proposed policy.** Accept one version pair at a time, with a hard cutoff for new submissions and no historical backfill. Keep scores together while performances remain comparable. The team still needs to review how a cutoff affects attempts completed offline before an upgrade.
 
 ## Deciding what to change
 
@@ -20,7 +20,7 @@ Use the song and competition rules to group performances. Keep transport version
 ## Review before a rollout
 
 1. Record the candidate YARL and Core revisions, published artifact and activated catalog. Build releases from clean checkouts. Assembly build labels can omit revision information or identify the same commit for two different local edits.
-2. Compare [fresh Unity recordings with Native AOT](../experiments/UnityValidation/README.md) on the candidate pair. Compare equivalent attempts against the last approved baseline. Check eligibility, individual points, shared bonuses, missing references and the exact Expert totals. If a format changes, use fresh recordings from each build with the same inputs.
+2. Compare [fresh Unity recordings with Native AOT](../experiments/UnityValidation/README.md) on the candidate pair. Compare equivalent attempts against the previous baseline. Check eligibility, individual points, shared bonuses, missing references and the exact Expert totals. If a format changes, use fresh recordings from each build with the same inputs.
 3. For chart or parser changes, [compare the played parts](btrack-audit.md) with their actual gameplay modes, difficulties and vocal selections. For bands, also compare every Expert reference part, including duplicates. The same played score can rank differently when the denominator changes.
 4. Record the decision and retain the previous release for rollback. Preserve the original numerator and denominator for any credited band score. Never silently rescore historical results with a replacement validator.
 

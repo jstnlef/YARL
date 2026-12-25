@@ -1,60 +1,51 @@
-# Official pilot decisions
+# Ranked play in the YARL pilot
 
-These are product decisions for the official provider. Custom providers can choose different rules. The [loopback pilot](../README.md#ranked-submission-pilot) assumes trusted test performances with consent and live completion. Before public credit, decide whether to trust the game to submit only finished runs with permission from everyone seeking credit. The [original evidence audit](eligibility-audit.md) preserves the Discord discussion and June experiments.
+These rules describe the local prototype and the proposed workflow for a YARG client. They remain open for team review. A provider implementing the [v1 API](provider-api.md) can choose its own competition rules.
 
 ## What we can claim
 
-Keep three questions separate.
+A score can reproduce perfectly and still be unsuitable for a leaderboard. The pilot separates three questions.
 
-1. **Did the score reproduce?** A valid file can still carry a wrong score. Even a matching band total can hide points or shared bonuses assigned to the wrong players.
-2. **Does the supplied evidence satisfy the competition rules?** A disqualifying fact settles the question. Unchecked settings and missing evidence stay unresolved. A successful simulation of a modified performance is still useful for local analysis.
-3. **May the provider publish this performance for these people?** A pause-menu save just after the final sustain can resemble a completed song. A bot or departed player may be absent from the final roster. Session checks establish access to the linked accounts. They cannot establish who played or prove consent at song start.
+1. **Did the score reproduce?** Compare each slot's points and band bonus. Two incorrect allocations can add up to the right total.
+2. **Does the replay meet the rules?** A known violation disqualifies the performance. Missing evidence can leave the result unresolved. For example, a band with no playable Expert reference cannot receive a comparable rank.
+3. **Who may claim the performance?** A session token proves access to an account at upload. A late pause-menu save can look like a finished song. A player or bot who left early may be missing from the final roster.
 
-Use YARG's standard replay format for the pilot so players can keep their existing workflow. A [session recorder](ranked-session-recording.md) could explain more of an honest client's history, but a client can still make false claims. Before publishing, explicitly decide which claims the official service will accept from the game and which require stronger evidence. Keep analysis available independently.
+The [ranked test mode](local-pilot.md#test-ranked-submissions) assumes live completion and consent. Public credit would require a team decision about which client claims to trust. The pilot uses standard replays. The [deferred recorder design](history/ranked-session-recording.md) could preserve more of an honest client's history, but could still contain false claims.
 
 ## Comparability
 
-Start with the Default preset at normal speed, without gameplay modifiers, bots or replay assistance. Preserve ordinary pauses within YARG's rewind allowance, fixed calibration and either initial No Fail setting. These choices keep ordinary local play accessible. A saved setting cannot prove it stayed fixed throughout the song. Local score validity and official competition policy have different goals.
+The pilot uses the Default preset at normal speed with gameplay modifiers, bots and replay assistance off. It accepts ordinary pauses within YARG's rewind allowance, fixed calibration and either initial No Fail setting. A saved setting cannot prove it remained fixed throughout the song.
 
-Launch without historical backfill. In the [June sample](eligibility-audit.md#evidence-from-local-runs), repeated analysis was stable even when it disagreed with the original score. Reserializing old inputs also produced a newer format label. Use fresh recordings for acceptance tests. Keep chart identity independent of file versions, and treat a scoring change that breaks comparability as a ruleset decision.
+Solo boards separate song, ruleset, gameplay mode, chart part, difficulty and effective vocal selection. For example, a keyboard player can play a guitar chart. Grouping by part alone would place that performance on a guitar player's board.
 
-For solo standings, distinguish gameplay mode from chart part. A five-lane keyboard player can play a guitar chart. Grouping by part alone would compare two different ways of earning points. Preserve difficulty, effective vocal selection where applicable and the approved ruleset. Additional preset divisions remain open.
+The [version proposal](versioning.md) excludes historical backfill. In the [June sample](history/eligibility-audit.md#evidence-from-local-runs), repeated analysis was stable even when it disagreed with the original score. Reserializing old inputs also gave them a newer format label.
 
 ## Band comparison
 
-Use one band board per song under a given ruleset. Preserve repeated parts. Playing with two guitarists is an intended use of YARG. Harder difficulties should have a natural scoring advantage, and adding another person can lower the result.
+Bands share one board per song and ruleset. Harder difficulties can earn more points. Two guitarists can play the same part, and adding a player can lower the band's ranking.
 
-Compare the band's points with an all-Expert bot playing the same lineup. The [matched experiment](../experiments/BandScoring/README.md#rerun-with-the-star-power-fixes) found less variation across lineups than the five-star target in all four tested scenarios. A lineup-specific reference lets guests, repeated parts and mixed difficulties share a board. Alternative Star Power paths can beat the bot, so leave the percentage uncapped. The experiment leaves fairness across instruments for human players open.
+YARL divides the band's points, including shared bonuses, by the score of an all-Expert bot performance using the same lineup. The [matched experiment](../experiments/BandScoring/README.md#rerun-with-the-star-power-fixes) found less variation across lineups than the five-star target in all four scenarios. Human players can beat the reference with a different Star Power strategy, so percentages can exceed 100%. Fairness across instruments for human players remains an open question.
 
-For the pilot, keep a performance local if its reconstructed points exceed the signed 32-bit range of the game and replay header. The [large-band experiment](../experiments/BandScoring/README.md#32-player-stress-test) shows why the client and file format need a wider score before accepting those totals.
-
-Keep these identities distinct.
-
-| Question | What matters |
+| Question | What determines the answer |
 | --- | --- |
-| Which board? | Song and comparable ruleset. |
-| Which reference? | Exact chart and parsing revision, scoring and bot policy, and all scoring slots including duplicates. Keep gameplay mode, part and effective vocal selection. Order, human difficulty and account names should make no difference. |
-| Which competitor? | Linked people and guest count. |
-| Which performance? | The actual slot assignments, difficulties, points, shared bonuses and original reference for this attempt. |
+| Which Expert reference? | Chart and parsing revision, scoring and bot rules, gameplay mode, part and effective vocal selection for every slot. Preserve duplicates. Slot order, human difficulty and account names do not change the reference. |
+| Which competitor? | The set of linked accounts and the number of guests. |
+| Which performance? | The original slot assignments, difficulties, points, bonuses and reference for that attempt. |
 
-A cooperative vocal performance occupies one scoring slot even with several microphones. A singer choosing HARM2 must retain that selection. Decide how individual singers authorize credit before promising per-singer history.
+A cooperative vocal performance occupies one scoring slot even with several microphones. A singer choosing HARM2 keeps that selection. Individual singer authorization remains open.
+
+The pilot declines scores outside the game's signed 32-bit range. The [large-band experiment](../experiments/BandScoring/README.md#32-player-stress-test) shows why a wider server accumulator alone cannot recover a total that already overflowed in the game.
 
 ## Offline play and ownership
 
-For official v1, allow offline play with a prior link to the destination provider. At start, freeze the intended destination, consent and account for each person seeking credit. Only live completion creates a submission. Imported files can be analyzed. Linking later cannot claim an earlier performance.
+**Proposed client behavior.** People can play offline if they previously linked an account to the selected provider. At song start, capture the destination, ruleset, consent and accounts seeking credit. Link accounts to people so changing a loadout leaves a person's history intact. Only completing live play creates a queued submission. Imported files remain available for analysis. Linking later cannot claim an earlier performance.
 
-Authenticate at upload. A delayed upload or retry keeps the original account claims, destination, request identity and exact replay bytes. Renew expired credentials for the same accounts and respect revoked consent. A provider switch must never redirect queued work. An identical retry should return the previous decision. Reject changed bytes or claims under the same request identity.
-
-One replay file can receive one final decision at this provider. Reserve the exact bytes after either credit or rejection, across all rulesets. Reject a different request key even if the accounts or competition rules have changed. This prevents a second claim using the same file. It cannot prove the first claimant played.
-
-Use the future person identity for links. A loadout change must not move a person's history. The planned profile split matters for final client attribution and can proceed independently of verifier work.
+**What the server enforces.** Every upload and retry authenticates every linked account. A final decision reserves the exact replay bytes at that provider across all rulesets, including after a rejection. A different key cannot claim the file. This prevents reuse of identical bytes without establishing who played first. See [retry behavior](provider-api.md#decisions-and-retries) for lost responses and renewed sessions.
 
 ## Band attribution
 
-Linked bands and guest bands compete together. Require at least one linked participant at start. All-guest attempts stay local.
+One [submission](provider-api.md#one-request-for-solo-and-band-play) covers the whole band. Guests contribute to the score. Only linked players receive personal band history, and a band performance earns no solo rank. At least one account must be linked. No account can occupy two slots.
 
-For local multiplayer, the game manages every linked session on one machine. Use [one submission](provider-api.md#one-request-for-solo-and-band-play) for solo and band play. Authenticate every linked account with its current session at upload. Hold the whole submission if someone needs to sign in again. This keeps everyone on equal footing and avoids a separate request per person. The tradeoff is that the submission handler receives reusable session tokens. Revisit this choice before supporting participants on separate devices.
+Alice and Bob with one guest remain the same competitor if they swap parts or bring a different guest. Adding a guest or replacing the guest with a linked player creates a different competitor on the same board. A retry must preserve the original order and guest positions.
 
-Count every contribution. Only linked participants receive personal band history. A band performance earns no solo rank. Repeated parts permit distinct players on the same instrument, never multiple claims for one account.
-
-Alice and Bob with one guest remain the same competitor if they swap instruments or bring a different guest. Adding a guest or replacing a guest with a linked person creates a different competitor on the same board. Preserve the original roster on retries, including which slots belonged to guests.
+The proposed local multiplayer flow keeps all sessions on one device. If anyone needs to sign in again, the game holds the entire submission. This avoids separate approval requests at the cost of sending reusable tokens together. Revisit that tradeoff before supporting participants on separate devices.

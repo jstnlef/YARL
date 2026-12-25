@@ -10,7 +10,7 @@ The scan-chart alignment alone changed 173,501 hashes relative to Core `7deb832d
 
 ## Original audit
 
-The observations below describe YARG.Core `8b148a2a` and YARL `65fc3bc2` with the pending catalog revision work. The release comparison ran in a disposable copy. The library was a private development sample, unrelated to official release provenance.
+The following examples document behavior **before the fixes** in the results above. They describe YARG.Core `8b148a2a` and YARL `65fc3bc2` with the pending catalog revision work. The release comparison ran in a disposable copy. The library was a private development sample, unrelated to official release provenance.
 
 ## The same replay and both identifiers can give different scores
 
@@ -18,7 +18,7 @@ In the catalog rollback test, put three green notes on Easy guitar at ticks 384,
 
 The original replay verified at **157**. The second import scored **150** and correctly failed score verification. The replay song checksum and Beginner BTrack were identical across imports. The Easy BTrack changed as expected. The INI and manifest digests distinguished the imports. Only the server's chosen revision is known here. The replay cannot tell us which INI was installed when the person played.
 
-Beginner turns these notes into wildcards. The guitar and drum BTrack mappings skip wildcards and still report success. This can discard the entire playable note sequence. Treat a successful hash lookup as insufficient evidence of coverage.
+Beginner turns these notes into wildcards. The original guitar and drum BTrack mappings skipped wildcards and still reported success. That could discard the entire playable note sequence. Treat a successful hash lookup as insufficient evidence of coverage.
 
 ## Other controlled comparisons
 
@@ -32,7 +32,7 @@ Beginner turns these notes into wildcards. The guitar and drum BTrack mappings s
 
 The modified Unity charts were passed directly to Core's replay analyzer to isolate gameplay. Their changed song checksums would ordinarily route them to separate catalog entries. Equal results for one input stream cannot prove equivalence for every performance.
 
-The coda marker determines whether the Keys fill counts as a Big Rock Ending. BTrack records coda state for drum freestyles but omits this Keys distinction. For five-lane drums, orange and green both map to the same lane. At the same tick the cymbal flag wins and the second hit disappears. The library contained 240 distinct charts with a guitar, bass or Keys ending and 187 with simultaneous orange and green pads. These counts measure exposure, not incorrect scores.
+The coda marker determines whether the Keys fill counts as a Big Rock Ending. The earlier BTrack encoding recorded coda state for drum freestyles but omitted this Keys distinction. For five-lane drums, orange and green mapped to the same lane. At the same tick the cymbal flag won and the second hit disappeared. The library contained 240 distinct charts with a guitar, bass or Keys ending and 187 with simultaneous orange and green pads. These counts measure exposure, not incorrect scores.
 
 ## Library check
 

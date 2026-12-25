@@ -1,6 +1,6 @@
 # Historical replay evidence audit
 
-This preserves the policy discussion and measurements from the original investigation. The [official pilot decisions](ranked-replay-eligibility.md) supersede its proposed scope and recorder work.
+This preserves the policy discussion and measurements from the original investigation. The [pilot rules](../ranked-replay-eligibility.md) supersede its proposed scope and recorder work.
 
 Audited 2026-12-23 against YARG `e9417444f`, YARG.Core `cc706de3` and YARL `7b27906`. The original implementation survey is preserved in `docs/ranked-replay-eligibility.md` at YARL `b3a7dc8`. The proposed checks apply to the official service. Local playback and custom provider policy remain independent.
 
@@ -8,21 +8,21 @@ Audited 2026-12-23 against YARG `e9417444f`, YARG.Core `cc706de3` and YARL `7b27
 
 **Build a score verifier now. Keep automatic official ranking disabled for replay-only submissions under the proposed strict rules.** A current replay can reproduce a score while leaving the original session, completion and ownership unresolved. The first implementation can report a verified score and an indeterminate eligibility decision together.
 
-The original proving case was one five-fret guitarist on an authored part at normal speed with default settings. The [final experiment](phase-0.md) covered a broader sample.
+The original proving case was one five-fret guitarist on an authored part at normal speed with default settings. The [final experiment](../phase-0.md) covered a broader sample.
 
 ## Policy baseline from the proposal thread
 
-The [May 12 recap](https://discord.com/channels/1086048856678084609/1495521339472085275/1503832539499069560) revises the original proposal. Treat it as the working direction, with these implementation questions still open.
+The [May 12 recap](https://discord.com/channels/1086048856678084609/1495521339472085275/1503832539499069560) revises the original proposal. The table records the questions raised at the time.
 
 | Topic | Working direction | What validation needs |
 | --- | --- | --- |
 | Solo | Separate standings by song, instrument, difficulty and engine preset. | Resolve the effective settings to a provider-approved, versioned preset. Start with Default as a test case. Decide which additional presets qualify and whether exact custom copies count. |
 | Band | One board per song, no difficulty split, no bots. Classify the run by the loosest engine timing. | Keep the full roster and individual difficulties for replay, even when they do not partition standings. Define a precedence table for presets. Dynamic windows, strum leniency and other options can make presets incomparable. Store the classification with the result until the display policy is settled. |
-| Duplicate parts | The May proposal allowed one contribution per part. The [current band design](ranked-replay-eligibility.md#band-comparison) allows repeated instruments and parts. | Preserve all participants in simulation and in the Expert reference lineup. Validate account and frame ownership separately. Do not assume a particular normalization by chart count until specified. |
-| Band ownership | The [follow-up](https://discord.com/channels/1086048856678084609/1495521339472085275/1503833678424571995) leaves player-to-band association open. | Keep each gameplay slot separate from its account claim. [Official v1](ranked-replay-eligibility.md#band-attribution) allows anonymous guests alongside at least one linked participant on the same board as fully linked bands. Never attribute a guest's performance to the uploader. |
+| Duplicate parts | The May proposal allowed one contribution per part. The [current band design](../ranked-replay-eligibility.md#band-comparison) allows repeated instruments and parts. | Preserve all participants in simulation and in the Expert reference lineup. Validate account and frame ownership separately. Do not assume a particular normalization by chart count until specified. |
+| Band ownership | The [follow-up](https://discord.com/channels/1086048856678084609/1495521339472085275/1503833678424571995) leaves player-to-band association open. | Keep each gameplay slot separate from its account claim. [The pilot](../ranked-replay-eligibility.md#band-attribution) allows anonymous guests alongside at least one linked participant on the same board as fully linked bands. Never attribute a guest's performance to the uploader. |
 | Providers | The [April discussion](https://discord.com/channels/1086048856678084609/1495521339472085275/1495855858410848408) considers per-person logins, ordered display and simultaneous destinations. | Resolve eligibility, consent and retries independently per provider. Display priority must not grant upload permission. |
 
-The [feedback on imported replays](https://discord.com/channels/1086048856678084609/1495521339472085275/1495850629162078299) identifies an ownership gap. The [official v1 decision](ranked-replay-eligibility.md#offline-play-and-ownership) allows offline play with a prior account link. Only live completion creates a submission, with authentication at upload. Imported files remain available for analysis.
+The [feedback on imported replays](https://discord.com/channels/1086048856678084609/1495521339472085275/1495850629162078299) identifies an ownership gap. The [pilot proposal](../ranked-replay-eligibility.md#offline-play-and-ownership) allows offline play with a prior account link. Only live completion creates a submission, with authentication at upload. Imported files remain available for analysis.
 
 ## Evidence from local runs
 

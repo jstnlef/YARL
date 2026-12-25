@@ -1,6 +1,6 @@
 # Unity replay validation
 
-This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable copy of YARG with shared gameplay parameter creation and YARG.Core `8b148a2a` or a compatible descendant. Build the server against the same Core revision. Because gameplay and verification now share the preset factory, compare the per-player scores and bonuses in each scenario’s `live.csv` with a known-good run when changing defaults. No session recorder, controller, game audio, existing scores or official setlist are needed.
+This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable copy of YARG with shared gameplay parameter creation and YARG.Core `442015c7` or a compatible descendant. Build the server against the same Core revision. Because gameplay and verification now share the preset factory, compare the per-player scores and bonuses in each scenario’s `live.csv` with a known-good run when changing defaults. No session recorder, controller, game audio, existing scores or official setlist are needed.
 
 ## Run on macOS
 
@@ -39,7 +39,7 @@ In the mixed-calibration guitar cases the last note is at 3 seconds and both pla
 
 ## Phase 1 loopback rehearsal
 
-A separate ranked run used the 17 existing Unity files with the Phase 1 changes on YARL `dccf399`, Core `442015c74c5466b0180a2f95242df494f90a9961` and .NET 11.0.1 Native AOT on macOS arm64. The analysis driver above reproduced every total. For the ranked run, a synthetic account claimed the first slot and the other slots were guests. Sixteen attempts earned credit. The excessive-pause case received a final rejection. All nine personal bests agreed with the song boards and song-filtered personal summaries. Retrying each request with reordered multipart fields returned its original decision.
+A separate ranked run used the 17 existing Unity files with the changes that became YARL `f6c28fd` (based on `dccf399`), Core `442015c74c5466b0180a2f95242df494f90a9961` and .NET 11.0.1 Native AOT on macOS arm64. The analysis driver above reproduced every total. For the ranked run, a synthetic account claimed the first slot and the other slots were guests. Sixteen attempts earned credit. The excessive-pause case received a final rejection. All nine personal bests agreed with the song boards and song-filtered personal summaries. Retrying each request with reordered multipart fields returned its original decision.
 
 A worker that exited before replying left the API responsive and the database empty. Retrying with the same key after restoring the worker earned credit. Switching from the two-song release to a one-song release excluded the removed song. Restoring the original directory restored its manifest digest. The retained band case scored 600 including 200 shared points against a 700-point reference throughout.
 

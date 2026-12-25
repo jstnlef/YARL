@@ -1,7 +1,8 @@
 # YARL architecture review before Phase 1
 
-**Recommendation for discussion · 24 December 2026**
-Reviewed YARL `b3a7dc8` against YARG.Core `4abed90d`. The [pilot decisions](ranked-replay-eligibility.md) stand independently of these proposals.
+**Archived proposal · 24 December 2026.** This review predates accounts, standings and worker isolation. See the [local pilot](../local-pilot.md) for current behavior.
+
+Reviewed YARL `b3a7dc8` against YARG.Core `4abed90d`. The [pilot decisions](../ranked-replay-eligibility.md) stand independently of these proposals.
 
 Keep one deployable YARL application through the trusted pilot. Give it two deep modules, **Catalog** and **Verification**, with a small HTTP and CLI host. Add **Standings** when the first score can be credited. The first extraction worth deploying separately is an isolated verifier for untrusted files. That has a concrete failure mode to contain even if traffic stays tiny.
 
@@ -52,15 +53,15 @@ Three changes would remove the most duplicated knowledge.
 
 1. **Decode once under limits.** The provider currently needs knowledge of binary header offsets to reject incompatible versions before allocation. Put bounded decoding beside the format reader in Core when that work is scheduled. YARL chooses accepted versions and budgets. Exercise declared counts and lengths before allocation, including nested data. An HTTP byte limit alone cannot bound simulation work.
 2. **Resolve each slot once.** Capture the original mode, part, selection, difficulty and settings before simulation can mutate state. Derive the played slot and Expert target from that description. A left-handed six-fret conversion must still follow the player's recorded orientation during playback. The reference uses standard orientation. A HARM2 selection stays HARM2 even with one human microphone. Share the facts that identify a part and keep these deliberate differences explicit.
-3. **Separate evidence from the verdict.** Compare per-slot points and bonuses even when errors cancel in the total. Keep the original header, simulated performance and optional reference distinguishable. Report why a reference is unavailable. A missing Expert part and a negative miss count demand different action. The [last library run](phase-0.md) shows why two equal scores alone cannot clear a chart.
+3. **Separate evidence from the verdict.** Compare per-slot points and bonuses even when errors cancel in the total. Keep the original header, simulated performance and optional reference distinguishable. Report why a reference is unavailable. A missing Expert part and a negative miss count demand different action. The [last library run](../phase-0.md) shows why two equal scores alone cannot clear a chart.
 
 Keep Unity-specific input capture in YARG, deterministic chart and engine behavior in Core, and competition rules in YARL. Share engine construction in Core where the game and verifier really need identical behavior. Moving local SQLite history into Core would add a dependency without resolving any of these decisions.
 
 ### Expert reference and cost
 
-Start with on-demand calculation. The earlier [32-player measurements](../experiments/BandScoring/README.md#32-player-stress-test) justify measuring allocations and elapsed time under concurrency before sizing a public worker pool. They do not establish a production throughput target.
+Start with on-demand calculation. The earlier [32-player measurements](../../experiments/BandScoring/README.md#32-player-stress-test) justify measuring allocations and elapsed time under concurrency before sizing a public worker pool. They do not establish a production throughput target.
 
-If repeated lineups dominate measured cost, cache only successful immutable reference values. Use the [reference identity](ranked-replay-eligibility.md#band-comparison) plus a revision for the bot and validator behavior. Verify permutations reuse one result, duplicate parts survive sorting, and an INI or scoring revision forces a miss. A cache eviction must never rewrite a historical percentage. Keep the integer numerator and denominator with the credited performance.
+If repeated lineups dominate measured cost, cache only successful immutable reference values. Use the [reference identity](../ranked-replay-eligibility.md#band-comparison) plus a revision for the bot and validator behavior. Verify permutations reuse one result, duplicate parts survive sorting, and an INI or scoring revision forces a miss. A cache eviction must never rewrite a historical percentage. Keep the integer numerator and denominator with the credited performance.
 
 ### Publication and storage
 

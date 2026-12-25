@@ -73,7 +73,7 @@ The wider index saved the most proportionally when songs were interleaved. At 10
 
 The wider index cost 0.6–1.9 µs per median transaction. It reduced the median time to commit and return a standing in every scenario. The largest improvement came with ten interleaved boards, where each receipt has to read about 10,000 attempts scattered across a larger history.
 
-Three runs on the pilot machine. Each cell compares the current index with the covering index using the median of the three run medians. The database starts with **100,000 total submissions** spread evenly across the listed boards. Attempts per board increase during the test.
+Three runs on the pilot machine. Each cell compares the original narrow index with the covering index now used by the pilot using the median of the three run medians. The database starts with **100,000 total submissions** spread evenly across the listed boards. Attempts per board increase during the test.
 
 | Layout | Board | Transaction (µs) | Write with receipt (ms) | Extra WAL frames |
 | --- | --- | ---: | ---: | ---: |
