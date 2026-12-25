@@ -12,6 +12,8 @@ Use the [version policy](docs/versioning.md) to decide which replays to accept a
 
 Start with SQLite for a single host. Revisit the choice with the team if deployment requires multiple writers on different hosts. Set `Leaderboards__StandingsDatabase` to a dedicated file in an existing writable directory to opt in. Keep the SQLite native library alongside the published executable. The local replay verifier never awards credit, even with a database configured.
 
+The [standings benchmark](experiments/Standings/README.md) covers the storage and latency tradeoff.
+
 Preserve submission history in order. A retry must show the standing the player earned at the time, even after a later personal best. Pagination relies on the same history. Before adding moderation or retention policies, decide how removals affect those earlier decisions and pages. Keep replay reuse policy separate from retry identity.
 
 ## Reproducing the evidence

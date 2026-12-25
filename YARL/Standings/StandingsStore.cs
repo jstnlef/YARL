@@ -41,24 +41,28 @@ internal sealed class StandingsStore
     public SubmissionDecision Record(AuthorizedSubmission request, PerformanceAssessment assessment)
     {
         using var db = Open();
-        // An immediate transaction serializes conflicting submissions, never replay simulation.
-        using (var transaction = db.BeginTransaction(deferred: false))
-        {
-            using var command = db.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "SELECT 1 FROM submissions WHERE request_key = $key";
-            command.Parameters.AddWithValue("$key", request.Key);
-            if (command.ExecuteScalar() == null)
-            {
-                Validate(request, assessment);
-                Insert(command, request, assessment);
-            }
-            transaction.Commit();
-        }
+        AppendIfNew(db, request, assessment);
 
         // History is append-only. The assigned ID fixes the original result even if a
         // concurrent writer has already changed the board by the time we read it.
         return Find(db, request)!;
+    }
+
+    // Only adds unseen keys. Find checks whether a retry matches the original request.
+    internal static void AppendIfNew(SqliteConnection db, AuthorizedSubmission request, PerformanceAssessment assessment)
+    {
+        // An immediate transaction serializes conflicting submissions, never replay simulation.
+        using var transaction = db.BeginTransaction(deferred: false);
+        using var command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM submissions WHERE request_key = $key";
+        command.Parameters.AddWithValue("$key", request.Key);
+        if (command.ExecuteScalar() == null)
+        {
+            Validate(request, assessment);
+            Insert(command, request, assessment);
+        }
+        transaction.Commit();
     }
 
     private static void Validate(AuthorizedSubmission request, PerformanceAssessment assessment)
@@ -218,14 +222,16 @@ internal sealed class StandingsStore
         return new(entries, page.Length > limit ? new BoardCursor(board, through, offset + limit) : null);
     }
 
+    internal const string HistorySql = """
+        SELECT id, competitor, score, reference FROM submissions
+        WHERE song_hash = $song AND ruleset = $ruleset AND division = $division
+            AND rejection IS NULL AND id <= $through
+        """;
+
     private static IEnumerable<Result> History(SqliteConnection db, Board board, long through)
     {
         using var command = db.CreateCommand();
-        command.CommandText = """
-            SELECT id, competitor, score, reference FROM submissions
-            WHERE song_hash = $song AND ruleset = $ruleset AND division = $division
-                AND rejection IS NULL AND id <= $through
-            """;
+        command.CommandText = HistorySql;
         command.Parameters.AddWithValue("$song", board.Song.Value);
         command.Parameters.AddWithValue("$ruleset", board.Ruleset);
         command.Parameters.AddWithValue("$division", Division(board));

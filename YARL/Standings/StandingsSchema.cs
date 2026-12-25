@@ -22,7 +22,7 @@ internal static class StandingsSchema
             {
                 throw new InvalidOperationException("Standings require a dedicated SQLite database.");
             }
-            command.CommandText = Version1;
+            command.CommandText = CreateTables;
             command.ExecuteNonQuery();
         }
         else if (application != ApplicationId || version != 1)
@@ -35,7 +35,7 @@ internal static class StandingsSchema
         command.ExecuteNonQuery();
     }
 
-    private static readonly string Version1 = $"""
+    private static readonly string CreateTables = $"""
         CREATE TABLE submissions (
             id INTEGER PRIMARY KEY,
             request_key TEXT NOT NULL UNIQUE,
@@ -58,9 +58,6 @@ internal static class StandingsSchema
                  OR (division <> 'band' AND reference IS NULL))))
         ) STRICT;
 
-        CREATE INDEX board_history ON submissions(song_hash, ruleset, division, id)
-            WHERE rejection IS NULL;
-
         CREATE TABLE submission_slots (
             submission_id INTEGER NOT NULL REFERENCES submissions(id),
             slot INTEGER NOT NULL,
@@ -75,7 +72,15 @@ internal static class StandingsSchema
             UNIQUE (submission_id, account_id)
         ) STRICT;
 
+        {CreateHistoryIndex}
         PRAGMA application_id = {ApplicationId};
         PRAGMA user_version = 1;
+        """;
+
+    // Include rejection so SQLite can cover the history query even with the partial predicate.
+    internal const string CreateHistoryIndex = """
+        CREATE INDEX board_history ON submissions
+            (song_hash, ruleset, division, id, competitor, score, reference, rejection)
+            WHERE rejection IS NULL;
         """;
 }

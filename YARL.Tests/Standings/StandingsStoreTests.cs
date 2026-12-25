@@ -201,6 +201,23 @@ public sealed class StandingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void HistoryQueryUsesCoveringIndex()
+    {
+        var receipt = _store.Record(Request("Alice", null), Assessment(150, 200, 2));
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _path, Pooling = false }.ToString());
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + StandingsStore.HistorySql;
+        command.Parameters.AddWithValue("$song", Song.Value);
+        command.Parameters.AddWithValue("$ruleset", Band.Ruleset);
+        command.Parameters.AddWithValue("$division", "band");
+        command.Parameters.AddWithValue("$through", receipt.SubmissionId);
+        using var plan = command.ExecuteReader();
+        Assert.True(plan.Read());
+        Assert.Contains("USING COVERING INDEX board_history", plan.GetString(3));
+    }
+
+    [Fact]
     public void DoesNotAdoptAnUnrelatedDatabase()
     {
         var other = Path.Combine(_root.FullName, "other.sqlite");
