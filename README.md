@@ -22,6 +22,12 @@ Use a fresh SQLite file for each provider and synthetic credentials on loopback.
 
 Use HTTPS for accounts. Plain HTTP is accepted only on loopback in Development. Keep account requests, responses and authorization headers out of logs. The database stores password hashes and session token digests. Protect the file, its WAL and backups accordingly. See the [account contract](docs/provider-api.md#authenticate-and-submit) for pilot limits. Enabling accounts does not enable ranked uploads.
 
+### Ranked submission pilot
+
+Use a disposable database and trusted synthetic performances only. Keep the server on loopback, outside any reverse proxy. A test submission assumes live completion and consent from every linked participant. Standard replays cannot establish either fact. Do not use these standings for public credit.
+
+To exercise the [ranked contract](docs/provider-api.md#one-request-for-solo-and-band-play), enable accounts as above, use `ASPNETCORE_ENVIRONMENT=Development`, set `Leaderboards__OfficialSongCatalog__ReleaseDirectories__0` to an [imported release](docs/official-catalog.md), and set `Leaderboards__Provider__Capabilities__SupportsReplayUpload=true`. Leave `Leaderboards__EnableReplayVerification` off and the development song allowlist empty. The two modes share `POST /submissions`. Running them separately keeps a local analysis from creating a ranked decision.
+
 ## Reproducing the evidence
 
 Use the [Unity experiment](experiments/UnityValidation/README.md) for synthetic recordings or the [local verification guide](docs/replay-verification.md) for a trusted file. The [catalog guide](docs/official-catalog.md) describes the handoff from the release team. Keep private player recordings and song exports outside the repository.

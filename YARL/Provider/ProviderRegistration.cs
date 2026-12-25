@@ -1,8 +1,11 @@
+using Microsoft.Extensions.Options;
+using YARL.Catalog;
+
 namespace YARL.Provider;
 
 internal static class ProviderRegistration
 {
-    public static void AddProvider(this IServiceCollection services, IConfiguration configuration)
+    public static void AddProvider(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
         services.AddOptions<ProviderMetadataOptions>()
             .Bind(configuration.GetSection(ProviderMetadataOptions.SectionName))
@@ -17,8 +20,14 @@ internal static class ProviderRegistration
             .Validate(options => options.Capabilities?.SupportsAccounts != true ||
                                  !string.IsNullOrWhiteSpace(configuration["Leaderboards:StandingsDatabase"]),
                 "SupportsAccounts requires Leaderboards:StandingsDatabase.")
-            .Validate(options => options.Capabilities?.SupportsReplayUpload != true,
-                "SupportsReplayUpload requires a public ranked submission endpoint. Private verification is analysis only.")
+            .Validate(options => options.Capabilities?.SupportsReplayUpload != true ||
+                                 (environment.IsDevelopment() && options.Capabilities.SupportsAccounts &&
+                                  !configuration.GetValue<bool>("Leaderboards:EnableReplayVerification")),
+                "SupportsReplayUpload requires Development, SupportsAccounts and the analysis-only endpoint disabled.")
+            .Validate<IOptions<OfficialSongCatalogOptions>>((options, catalog) =>
+                    options.Capabilities?.SupportsReplayUpload != true ||
+                    (catalog.Value.Songs.Count == 0 && catalog.Value.ReleaseDirectories.Length > 0),
+                "SupportsReplayUpload requires imported releases only.")
             .Validate(options => options.Capabilities?.SupportsAccountRegistration != true ||
                                  options.Capabilities.SupportsAccounts,
                 "SupportsAccountRegistration requires SupportsAccounts.")

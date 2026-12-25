@@ -15,17 +15,17 @@ internal sealed class SubmissionIdentity
     public string ReplaySha256 { get; }
     public ImmutableArray<string?> Accounts { get; }
 
-    public SubmissionIdentity(Guid key, string ruleset, ReadOnlySpan<byte> replay, params ImmutableArray<string?> accounts)
+    public SubmissionIdentity(Guid key, string ruleset, ReadOnlySpan<byte> replaySha256, params ImmutableArray<string?> accounts)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ruleset);
-        if (key == Guid.Empty || replay.IsEmpty || !ValidRoster(accounts))
+        if (key == Guid.Empty || replaySha256.Length != SHA256.HashSizeInBytes || !ValidRoster(accounts))
         {
-            throw new ArgumentException("A submission requires a key, a replay and a valid roster.");
+            throw new ArgumentException("A submission requires a key, a replay digest and a valid roster.");
         }
 
         Key = key;
         Ruleset = ruleset;
-        ReplaySha256 = Convert.ToHexStringLower(SHA256.HashData(replay));
+        ReplaySha256 = Convert.ToHexStringLower(replaySha256);
         Accounts = accounts;
     }
 
@@ -65,9 +65,9 @@ internal readonly record struct Board(SongHash Song, string Ruleset, Part? Solo 
 
 internal sealed record StandingSlot(string? AccountId, Part Part, int Score, int BandBonus);
 
-internal sealed record Standing(long EntryId, int Rank, long Score, long? ExpertReferenceScore, StandingSlot[] Slots);
+internal sealed record Standing(long EntryId, Board Board, int Rank, long Score, long? ExpertReferenceScore, StandingSlot[] Slots);
 
-internal sealed record SubmissionDecision(long SubmissionId, Standing? Standing, EligibilityReason[] Reasons)
+internal sealed record SubmissionDecision(long SubmissionId, Board Board, Standing? Standing, EligibilityReason[] Reasons)
 {
     public bool PersonalBest => Standing?.EntryId == SubmissionId;
 }

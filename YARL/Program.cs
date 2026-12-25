@@ -20,7 +20,7 @@ builder.WebHost.UseKestrelHttpsConfiguration();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.TypeInfoResolverChain.Insert(0, ApiJsonContext.Default));
 builder.Services.AddOpenApi();
-builder.Services.AddProvider(builder.Configuration);
+builder.Services.AddProvider(builder.Configuration, builder.Environment);
 builder.Services.AddOptions<OfficialSongCatalogOptions>()
     .Bind(builder.Configuration.GetSection(OfficialSongCatalogOptions.SectionName));
 builder.Services.AddSingleton<SongCatalog>();
@@ -35,6 +35,7 @@ if (builder.Configuration["Leaderboards:StandingsDatabase"] is { Length: > 0 } d
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<AccountStore>();
     builder.Services.AddSingleton<SubmissionAuthentication>();
+    builder.Services.AddSingleton<RankedSubmission>();
     AccountEndpoints.AddRateLimits(builder.Services);
 }
 
@@ -56,8 +57,12 @@ if (capabilities.SupportsAccounts)
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    // Phase 0 accepts trusted local recordings only. This endpoint never awards credit.
-    if (builder.Configuration.GetValue<bool>("Leaderboards:EnableReplayVerification"))
+    // The local ranked pilot assumes trusted, consented test performances.
+    if (capabilities.SupportsReplayUpload)
+    {
+        RankedSubmissionEndpoint.Map(app);
+    }
+    else if (builder.Configuration.GetValue<bool>("Leaderboards:EnableReplayVerification"))
     {
         SubmitReplayEndpoint.Map(app);
     }

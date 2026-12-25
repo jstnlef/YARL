@@ -28,7 +28,7 @@ The game build is useful diagnostic information when supplied by a client. Stand
 
 ## Offline attempts and retries
 
-These rules apply when ranked credit is enabled. The pilot currently analyzes trusted files only.
+These rules apply when ranked credit is enabled. The loopback pilot exercises them with trusted test recordings only.
 
 - Before a first upload, compare the destination's advertised pair and ruleset with the attempt. Recheck at receipt. A compatible header alone cannot authorize a submission. Respect the provider's upload availability and the [original account claims](ranked-replay-eligibility.md#offline-play-and-ownership).
 - If a queued attempt misses a cutoff, keep it local and explain the incompatibility. Never rewrite its header, redirect it to another provider or silently enter it under a new ruleset.

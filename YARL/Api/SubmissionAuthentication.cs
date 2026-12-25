@@ -1,6 +1,6 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
 using YARL.Accounts;
 using YARL.Provider;
@@ -22,19 +22,20 @@ internal partial class ParticipantJsonContext : JsonSerializerContext
 {
 }
 
-internal union AuthenticationResult(SubmissionIdentity, SubmissionDecision, ProblemHttpResult);
+internal sealed record AuthenticatedRoster(ImmutableArray<string?> Accounts);
+internal sealed record ExpiredSessions(int[] Slots);
+internal enum ClaimError { InvalidForm, InvalidClaims }
+internal union AuthenticationResult(AuthenticatedRoster, ExpiredSessions, ClaimError);
 
-internal sealed class SubmissionAuthentication(
-    AccountStore accounts, StandingsStore standings, IOptions<ProviderMetadataOptions> provider)
+internal sealed class SubmissionAuthentication(AccountStore accounts, IOptions<ProviderMetadataOptions> provider)
 {
-    // Check retries before decoding the replay under today's version and catalog policy.
-    // A new identity still requires slot-count verification, consent and live completion.
-    public AuthenticationResult Check(Guid key, string ruleset, ReadOnlySpan<byte> replay, ReadOnlySpan<byte> participants)
+    internal const int MaxBytes = 16 * 1024;
+
+    public AuthenticationResult Check(ReadOnlySpan<byte> participants)
     {
-        if (key == Guid.Empty || string.IsNullOrWhiteSpace(ruleset) || replay.IsEmpty ||
-            participants.Length is 0 or > 16 * 1024)
+        if (participants.Length is 0 or > MaxBytes)
         {
-            return ApiProblems.Error(400, "invalid_form");
+            return ClaimError.InvalidForm;
         }
 
         Participant?[]? claims;
@@ -44,24 +45,24 @@ internal sealed class SubmissionAuthentication(
         }
         catch (JsonException)
         {
-            return ApiProblems.Error(400, "invalid_form");
+            return ClaimError.InvalidForm;
         }
         if (claims is not { Length: >= 1 and <= 32 } ||
             claims.Any(p => p != null && (string.IsNullOrWhiteSpace(p.AccountId) || string.IsNullOrWhiteSpace(p.Token))))
         {
-            return ApiProblems.Error(400, "invalid_form");
+            return ClaimError.InvalidForm;
         }
 
         var capabilities = provider.Value.Capabilities;
-        var ids = claims.Select(p => p?.AccountId).ToArray();
+        var ids = claims.Select(p => p?.AccountId).ToImmutableArray();
         if (!capabilities.SupportsAccounts || (claims.Length > 1 && !capabilities.SupportsBand) ||
             !SubmissionIdentity.ValidRoster(ids))
         {
-            return ApiProblems.Error(403, "invalid_claims");
+            return ClaimError.InvalidClaims;
         }
 
         var owners = accounts.SessionOwners(claims.Select(p => p?.Token).ToArray());
-        var expired = new Dictionary<string, string[]>();
+        var expired = new List<int>();
         for (var i = 0; i < claims.Length; i++)
         {
             if (claims[i] == null)
@@ -70,30 +71,18 @@ internal sealed class SubmissionAuthentication(
             }
             if (owners[i] == null)
             {
-                expired[$"participants[{i}].token"] = ["session_expired"];
+                expired.Add(i);
             }
             else if (owners[i] != ids[i])
             {
-                return ApiProblems.Error(403, "invalid_claims");
+                return ClaimError.InvalidClaims;
             }
         }
         if (expired.Count > 0)
         {
-            return ApiProblems.Error(401, "session_expired", expired);
+            return new ExpiredSessions([.. expired]);
         }
 
-        var identity = new SubmissionIdentity(key, ruleset, replay, [.. ids]);
-        try
-        {
-            if (standings.Find(identity) is { } previous)
-            {
-                return previous;
-            }
-            return identity;
-        }
-        catch (SubmissionConflictException)
-        {
-            return ApiProblems.Error(409, "idempotency_conflict");
-        }
+        return new AuthenticatedRoster(ids);
     }
 }

@@ -11,6 +11,7 @@ internal enum RejectionReason
     UnsupportedEngineVersion,
     UnsupportedReplayVersion,
     InvalidReplay,
+    RosterMismatch,
     SongNotInCatalog,
     InvalidSpeed,
     InvalidInputs,
@@ -21,7 +22,8 @@ internal enum VerificationFailure
 {
     ChartUnavailable,
     SimulationFailed,
-    IncompleteSimulation
+    IncompleteSimulation,
+    ReferenceFailed
 }
 
 internal sealed record PerformanceAssessment(

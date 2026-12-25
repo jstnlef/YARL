@@ -11,6 +11,7 @@ namespace YARL.Api;
 [JsonSerializable(typeof(ApiEnvelope<ProviderInfoResponse>))]
 [JsonSerializable(typeof(ApiEnvelope<SongStatusResponse>))]
 [JsonSerializable(typeof(ApiEnvelope<ReplayVerification>))]
+[JsonSerializable(typeof(ApiEnvelope<SubmissionResponse>))]
 [JsonSerializable(typeof(Dictionary<string, string[]>))]
 [JsonSerializable(typeof(HttpValidationProblemDetails))]
 [JsonSerializable(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails))]

@@ -66,8 +66,8 @@ internal static class SubmitReplayEndpoint
             {
                 PerformanceAssessment assessment =>
                     TypedResults.Ok(ApiEnvelope<ReplayVerification>.Ok(ReplayVerification.From(assessment))),
-                RejectionReason reason => ApiProblems.Invalid("replayFile", Code(reason)),
-                VerificationFailure failure => Failure(failure)
+                RejectionReason reason => ReplayProblems.Invalid(reason),
+                VerificationFailure failure => ReplayProblems.Failure(failure)
             };
         }
         finally
@@ -75,24 +75,4 @@ internal static class SubmitReplayEndpoint
             File.Delete(path);
         }
     }
-
-    private static string Code(RejectionReason value) => value switch
-    {
-        RejectionReason.UnsupportedEngineVersion => "unsupported_engine_version",
-        RejectionReason.UnsupportedReplayVersion => "unsupported_replay_version",
-        RejectionReason.InvalidReplay => "invalid_replay",
-        RejectionReason.SongNotInCatalog => "not_in_official_catalog",
-        RejectionReason.InvalidSpeed => "invalid_speed",
-        RejectionReason.InvalidInputs => "invalid_inputs",
-        RejectionReason.InvalidPause => "invalid_pause",
-        _ => throw new ArgumentOutOfRangeException(nameof(value))
-    };
-
-    private static IResult Failure(VerificationFailure value) => value switch
-    {
-        VerificationFailure.ChartUnavailable => ApiProblems.Error(503, "chart_unavailable", retryable: true),
-        VerificationFailure.SimulationFailed => ApiProblems.Error(500, "simulation_failed"),
-        VerificationFailure.IncompleteSimulation => ApiProblems.Error(500, "incomplete_simulation"),
-        _ => throw new ArgumentOutOfRangeException(nameof(value))
-    };
 }

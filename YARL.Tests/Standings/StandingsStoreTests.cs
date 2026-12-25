@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using YARG.Core;
 using YARG.Core.Chart;
@@ -27,7 +28,7 @@ public sealed class StandingsStoreTests : IDisposable
     public void Dispose() => _root.Delete(true);
 
     private static SubmissionIdentity Request(params string?[] accounts) =>
-        new(Guid.NewGuid(), Validator.Ruleset, [1, 2, 3], [.. accounts]);
+        new(Guid.NewGuid(), Validator.Ruleset, SHA256.HashData([1, 2, 3]), [.. accounts]);
 
     private static PerformanceAssessment Assessment(int score, long? reference = null, int count = 1,
         int bonus = 0, Part? first = null)
@@ -152,10 +153,10 @@ public sealed class StandingsStoreTests : IDisposable
         Assert.Equal(decision.SubmissionId, _store.Record(request, assessment).SubmissionId);
         SubmissionIdentity[] changes =
         [
-            new(request.Key, request.Ruleset, [1, 2], request.Accounts),
-            new(request.Key, "other", [1, 2, 3], request.Accounts),
-            new(request.Key, request.Ruleset, [1, 2, 3], "B", null, "A"),
-            new(request.Key, request.Ruleset, [1, 2, 3], "A", null, null)
+            new(request.Key, request.Ruleset, SHA256.HashData([1, 2]), request.Accounts),
+            new(request.Key, "other", SHA256.HashData([1, 2, 3]), request.Accounts),
+            new(request.Key, request.Ruleset, SHA256.HashData([1, 2, 3]), "B", null, "A"),
+            new(request.Key, request.Ruleset, SHA256.HashData([1, 2, 3]), "A", null, null)
         ];
         foreach (var changed in changes)
         {

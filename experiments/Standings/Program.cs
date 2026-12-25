@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Runtime;
 using System.Runtime.CompilerServices;
@@ -74,7 +75,7 @@ static void Run(string path, bool band, int attempts, int competitors, int board
     SubmissionIdentity Request()
     {
         var key = Guid.NewGuid();
-        return new(key, board.Ruleset, key.ToByteArray(),
+        return new(key, board.Ruleset, SHA256.HashData(key.ToByteArray()),
             band ? [Account(0), Account(1), null] : [Account(0)]);
     }
 
@@ -304,7 +305,7 @@ static void CompareWrites(string directory, bool band, int boards)
         var player = random.Next(competitors) * 2;
         var bytes = new byte[16];
         random.NextBytes(bytes);
-        var request = new SubmissionIdentity(new Guid(bytes), baseAssessment.Validator.Ruleset, bytes,
+        var request = new SubmissionIdentity(new Guid(bytes), baseAssessment.Validator.Ruleset, SHA256.HashData(bytes),
             band ? [Account(player), Account(player + 1), null] : [Account(player)]);
         return (Request: request, Assessment: songs[i % boards]);
     }).ToArray();

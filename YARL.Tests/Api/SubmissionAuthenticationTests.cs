@@ -1,14 +1,11 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using YARL.Accounts;
 using YARL.Api;
 using YARL.Provider;
-using YARL.Standings;
 
 namespace YARL.Tests.Api;
 
@@ -31,15 +28,6 @@ public sealed class SubmissionAuthenticationTests(TestApiFactory factory) : ICla
         JsonSerializer.SerializeToUtf8Bytes(participants.Select(s =>
             s == null ? null : new { accountId = s.Account.AccountId, token = s.Token }));
 
-    internal static ProblemHttpResult Problem(AuthenticationResult result, int status, string code)
-    {
-        var problem = Assert.IsType<ProblemHttpResult>(result.Value);
-        Assert.Equal(status, problem.StatusCode);
-        Assert.Equal(code, problem.ProblemDetails.Extensions["code"]);
-        Assert.Equal(false, problem.ProblemDetails.Extensions["retryable"]);
-        return problem;
-    }
-
     [Fact]
     public void PreservesSoloAndAllThirtyTwoBandPositions()
     {
@@ -48,16 +36,16 @@ public sealed class SubmissionAuthenticationTests(TestApiFactory factory) : ICla
         var auth = server.Services.GetRequiredService<SubmissionAuthentication>();
         var alice = accounts.Register("Alice", Guid.NewGuid().ToString())!;
         var bob = accounts.Register("Bob", Guid.NewGuid().ToString())!;
-        var solo = auth.Check(Guid.NewGuid(), "solo", [1], Claims(alice));
-        Assert.Equal(alice.Account.AccountId, Assert.Single(Assert.IsType<SubmissionIdentity>(solo.Value).Accounts));
+        var solo = auth.Check(Claims(alice));
+        Assert.Equal(alice.Account.AccountId, Assert.Single(Assert.IsType<AuthenticatedRoster>(solo.Value).Accounts));
 
         var band = new Session?[32];
         band[1] = bob;
         band[31] = alice;
-        var result = auth.Check(Guid.NewGuid(), "band", [1], Claims(band));
-        var identity = Assert.IsType<SubmissionIdentity>(result.Value);
+        var result = auth.Check(Claims(band));
+        var identity = Assert.IsType<AuthenticatedRoster>(result.Value);
         Assert.Equal(band.Select(s => s?.Account.AccountId), identity.Accounts);
-        Problem(auth.Check(Guid.NewGuid(), "band", [1], Claims([.. band, null])), 400, "invalid_form");
+        Assert.Equal(ClaimError.InvalidForm, auth.Check(Claims([.. band, null])).Value);
     }
 
     [Fact]
@@ -72,9 +60,9 @@ public sealed class SubmissionAuthenticationTests(TestApiFactory factory) : ICla
         var bob = accounts.Register("Bob", password)!;
         var wrongAccount = new Session(alice.Token, alice.ExpiresAt, bob.Account);
 
-        Problem(auth.Check(Guid.NewGuid(), "test", [1], Claims(null, null)), 403, "invalid_claims");
-        Problem(auth.Check(Guid.NewGuid(), "test", [1], Claims(alice, null, anotherLogin)), 403, "invalid_claims");
-        Problem(auth.Check(Guid.NewGuid(), "test", [1], Claims(alice, wrongAccount)), 403, "invalid_claims");
+        Assert.Equal(ClaimError.InvalidClaims, auth.Check(Claims(null, null)).Value);
+        Assert.Equal(ClaimError.InvalidClaims, auth.Check(Claims(alice, null, anotherLogin)).Value);
+        Assert.Equal(ClaimError.InvalidClaims, auth.Check(Claims(alice, wrongAccount)).Value);
     }
 
     [Fact]
@@ -91,9 +79,9 @@ public sealed class SubmissionAuthenticationTests(TestApiFactory factory) : ICla
         var claims = Claims(bob, null, alice);
 
         clock.Now = alice.ExpiresAt.AddSeconds(-1);
-        Assert.IsType<SubmissionIdentity>(auth.Check(Guid.NewGuid(), "test", [1], claims).Value);
+        Assert.IsType<AuthenticatedRoster>(auth.Check(claims).Value);
         Assert.Equal(alice.ExpiresAt, clock.Now);
-        Problem(auth.Check(Guid.NewGuid(), "test", [1], claims), 401, "session_expired");
+        Assert.Equal([2], Assert.IsType<ExpiredSessions>(auth.Check(claims).Value).Slots);
     }
 
     private sealed class Clock : TimeProvider
@@ -114,11 +102,11 @@ public sealed class SubmissionAuthenticationTests(TestApiFactory factory) : ICla
         var accounts = server.Services.GetRequiredService<AccountStore>();
         var auth = server.Services.GetRequiredService<SubmissionAuthentication>();
         var alice = accounts.Register("Alice", Guid.NewGuid().ToString())!;
-        Problem(auth.Check(Guid.NewGuid(), "test", [1], Claims(alice, null)), 403, "invalid_claims");
+        Assert.Equal(ClaimError.InvalidClaims, auth.Check(Claims(alice, null)).Value);
     }
 
     [Fact]
-    public async Task FailedSessionsIdentifyOnlyTheAffectedSlots()
+    public void FailedSessionsIdentifyOnlyTheAffectedSlots()
     {
         using var server = Provider();
         var accounts = server.Services.GetRequiredService<AccountStore>();
@@ -128,25 +116,8 @@ public sealed class SubmissionAuthenticationTests(TestApiFactory factory) : ICla
         var carol = accounts.Register("Carol", Guid.NewGuid().ToString())!;
         Assert.True(accounts.Logout(bob.Token));
         Assert.True(accounts.Logout(carol.Token));
-        var result = auth.Check(Guid.NewGuid(), "test", [1], Claims(alice, null, bob, carol));
-        var problem = Problem(result, 401, "session_expired");
-
-        var http = new DefaultHttpContext { RequestServices = server.Services };
-        using var body = new MemoryStream();
-        http.Response.Body = body;
-        await ((IResult) problem).ExecuteAsync(http);
-        Assert.Equal(401, http.Response.StatusCode);
-        var json = Encoding.UTF8.GetString(body.ToArray());
-        foreach (var login in new[] { alice, bob, carol })
-        {
-            Assert.DoesNotContain(login.Token, json);
-            Assert.DoesNotContain(login.Account.AccountId, json);
-        }
-        using var document = JsonDocument.Parse(json);
-        var errors = document.RootElement.GetProperty("errors");
-        Assert.Equal(2, errors.EnumerateObject().Count());
-        Assert.Equal("session_expired", errors.GetProperty("participants[2].token")[0].GetString());
-        Assert.Equal("session_expired", errors.GetProperty("participants[3].token")[0].GetString());
+        var result = auth.Check(Claims(alice, null, bob, carol));
+        Assert.Equal([2, 3], Assert.IsType<ExpiredSessions>(result.Value).Slots);
     }
 
     [Fact]
@@ -164,7 +135,7 @@ public sealed class SubmissionAuthenticationTests(TestApiFactory factory) : ICla
         ];
         foreach (var input in malformed)
         {
-            Problem(auth.Check(Guid.NewGuid(), "test", [1], Encoding.UTF8.GetBytes(input)), 400, "invalid_form");
+            Assert.Equal(ClaimError.InvalidForm, auth.Check(Encoding.UTF8.GetBytes(input)).Value);
         }
     }
 }

@@ -6,7 +6,8 @@ info:
     Proposed public v1 contract, relative to a configured provider base URL.
     Only discovery and song status are unconditional. See provider-api.md for
     capability gates, authentication, ranking and retry semantics. The YARL
-    pilot also offers opt-in accounts. Private analysis is excluded.
+    pilot offers opt-in accounts and loopback ranked submissions for trusted
+    tests. Private analysis is excluded.
 paths:
   /provider/info:
     get:
@@ -147,7 +148,7 @@ paths:
       operationId: submitPerformance
       description: |
         Authenticate every linked participant using the sessions in the participants
-        part. No Authorization header is needed. Multiple slots require supportsBand.
+        part. Omit the Authorization header. Multiple slots require supportsBand.
         Validate the whole roster before credit or retrieval of an earlier decision.
         Retries keep the same key, ordered account IDs and guest slots, ruleset and
         replay bytes. Session tokens may change and must never be logged or stored
@@ -190,7 +191,10 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
 components:
@@ -490,7 +494,7 @@ components:
           songHash: '0123456789abcdef0123456789abcdef01234567'
           ruleset: official-default-v1
           outcome: rejected
-          reasons: [score_mismatch]
+          reasons: [score_or_stats_mismatch]
       required: [submissionId, songHash, ruleset, outcome]
       properties:
         submissionId: { $ref: '#/components/schemas/Name' }

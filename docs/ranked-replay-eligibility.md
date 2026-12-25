@@ -1,6 +1,6 @@
 # Official pilot decisions
 
-These are product decisions for the official provider. Custom providers can choose different rules. Account credit and publication are future work. The [original evidence audit](eligibility-audit.md) preserves the Discord discussion and June experiments.
+These are product decisions for the official provider. Custom providers can choose different rules. The [loopback pilot](../README.md#ranked-submission-pilot) assumes trusted test performances with consent and live completion. Public credit still requires a decision on those assumptions and replay reuse. The [original evidence audit](eligibility-audit.md) preserves the Discord discussion and June experiments.
 
 ## What we can claim
 

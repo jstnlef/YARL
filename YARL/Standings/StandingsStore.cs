@@ -171,15 +171,15 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         {
             throw new SubmissionConflictException();
         }
+        var board = new Board(song, request.Ruleset, slots.Length == 1 ? slots[0].Part : null);
         if (rejection != null)
         {
-            return new(id, null, JsonSerializer.Deserialize(rejection, StandingsJsonContext.Default.EligibilityReasonArray)!);
+            return new(id, board, null, JsonSerializer.Deserialize(rejection, StandingsJsonContext.Default.EligibilityReasonArray)!);
         }
 
-        var board = new Board(song, request.Ruleset, slots.Length == 1 ? slots[0].Part : null);
         var (best, rank) = Ranking.ForCompetitor(History(db, board, id), competitor);
         var bestSlots = best.Id == id ? slots : ReadSlots(db, [best.Id])[best.Id];
-        return new(id, new Standing(best.Id, rank, best.Score, best.Reference, bestSlots), []);
+        return new(id, board, new Standing(best.Id, board, rank, best.Score, best.Reference, bestSlots), []);
     }
 
     public BoardPage ReadBoard(Board board, int limit = 25, BoardCursor? cursor = null)
@@ -200,7 +200,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         var offset = cursor?.Offset ?? 0;
         var page = Ranking.Rank(History(db, board, through)).Skip(offset).Take(limit + 1).ToArray();
         var slots = ReadSlots(db, page.Take(limit).Select(x => x.Result.Id).ToArray());
-        var entries = page.Take(limit).Select(x => new Standing(x.Result.Id, x.Rank, x.Result.Score,
+        var entries = page.Take(limit).Select(x => new Standing(x.Result.Id, board, x.Rank, x.Result.Score,
             x.Result.Reference, slots[x.Result.Id])).ToArray();
         return new(entries, page.Length > limit ? new BoardCursor(board, through, offset + limit) : null);
     }

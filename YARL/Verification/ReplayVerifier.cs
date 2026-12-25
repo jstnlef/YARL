@@ -26,7 +26,7 @@ internal sealed class ReplayVerifier(
         }
     };
 
-    public VerificationOutcome Verify(string path)
+    public VerificationOutcome Verify(string path, int? expectedPlayers = null)
     {
         var (status, info, data) = ReplayIO.TryDeserialize(path, ReadOptions);
         if (status != ReplayReadResult.Valid)
@@ -37,6 +37,11 @@ internal sealed class ReplayVerifier(
                 ReplayReadResult.InvalidVersion or ReplayReadResult.MetadataOnly => RejectionReason.UnsupportedReplayVersion,
                 _ => RejectionReason.InvalidReplay
             };
+        }
+
+        if (expectedPlayers.HasValue && data.PlayerCount != expectedPlayers.Value)
+        {
+            return RejectionReason.RosterMismatch;
         }
 
         if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || catalog.Find(hash) is not { } entry)

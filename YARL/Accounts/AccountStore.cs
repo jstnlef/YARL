@@ -143,6 +143,27 @@ internal sealed class AccountStore(LeaderboardDatabase database, TimeProvider cl
         return owners;
     }
 
+    public Dictionary<string, Account> Lookup(IEnumerable<string> accountIds)
+    {
+        using var db = database.Open();
+        using var command = db.CreateCommand();
+        var ids = accountIds.Distinct(StringComparer.Ordinal).ToArray();
+        for (var i = 0; i < ids.Length; i++)
+        {
+            command.Parameters.AddWithValue($"$id{i}", ids[i]);
+        }
+        var names = string.Join(",", command.Parameters.Cast<SqliteParameter>().Select(p => p.ParameterName));
+        command.CommandText = $"SELECT id, display_name FROM accounts WHERE id IN ({names})";
+        using var rows = command.ExecuteReader();
+        var accounts = new Dictionary<string, Account>(StringComparer.Ordinal);
+        while (rows.Read())
+        {
+            var account = new Account(rows.GetString(0), rows.GetString(1));
+            accounts.Add(account.AccountId, account);
+        }
+        return accounts;
+    }
+
     public Account? Update(string token, string displayName) =>
         QuerySession(token, "UPDATE accounts SET display_name = $name WHERE " + SessionOwner +
             " RETURNING id, display_name", displayName);

@@ -53,7 +53,7 @@ public sealed record ReplayVerification(
         _ => throw new ArgumentOutOfRangeException(nameof(value))
     };
 
-    private static string Code(EligibilityReason value) => value switch
+    internal static string Code(EligibilityReason value) => value switch
     {
         EligibilityReason.NonstandardSpeed => "nonstandard_speed",
         EligibilityReason.ExcessivePauses => "excessive_pauses",

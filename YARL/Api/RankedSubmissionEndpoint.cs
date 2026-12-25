@@ -1,0 +1,215 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Net.Http.Headers;
+using YARL.Accounts;
+using YARL.Standings;
+using YARL.Verification;
+
+namespace YARL.Api;
+
+internal static class RankedSubmissionEndpoint
+{
+    public static void Map(IEndpointRouteBuilder endpoints) =>
+        endpoints.MapPost("/submissions", Handle)
+            .WithMetadata(new RequestSizeLimitAttribute(ReplayVerifier.MaxReplayBytes + 65536));
+
+    private static async Task<IResult> Handle(HttpRequest request, SubmissionAuthentication authentication,
+        RankedSubmission submissions, AccountStore accounts, CancellationToken token)
+    {
+        request.HttpContext.Response.Headers.CacheControl = "no-store";
+        if ((request.HttpContext.Connection.RemoteIpAddress is { } ip && !IPAddress.IsLoopback(ip)) ||
+            request.Headers.ContainsKey("Origin"))
+        {
+            return ApiProblems.Error(403, "local_pilot_only");
+        }
+        var keys = request.Headers["Idempotency-Key"];
+        if (request.Headers.ContainsKey("Authorization") || keys.Count != 1 ||
+            !Guid.TryParseExact(keys[0], "D", out var key) || key == Guid.Empty)
+        {
+            return ApiProblems.Error(400, "invalid_form");
+        }
+        if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var type) ||
+            !type.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase) ||
+            HeaderUtilities.RemoveQuotes(type.Boundary).Value is not { Length: > 0 and <= 128 } boundary)
+        {
+            return ApiProblems.Error(415, "multipart_required");
+        }
+
+        var path = Path.GetTempFileName();
+        try
+        {
+            var upload = await Read(request.Body, boundary, authentication, key, path, token);
+            return upload switch
+            {
+                IResult error => error,
+                SubmissionIdentity identity => Respond(submissions.Evaluate(identity, path), accounts)
+            };
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static IResult Respond(SubmissionOutcome outcome, AccountStore accounts) => outcome switch
+    {
+        SubmissionDecision decision => TypedResults.Ok(
+            ApiEnvelope<SubmissionResponse>.Ok(SubmissionResponse.From(decision, accounts))),
+        SubmissionError.IdempotencyConflict => ApiProblems.Error(409, "idempotency_conflict"),
+        SubmissionError.RulesetChanged => ApiProblems.Error(409, "ruleset_changed"),
+        SubmissionError.EligibilityUnresolved => ApiProblems.Error(422, "eligibility_unresolved"),
+        SubmissionError => throw new ArgumentOutOfRangeException(nameof(outcome)),
+        RejectionReason reason => ReplayProblems.Invalid(reason),
+        VerificationFailure failure => ReplayProblems.Failure(failure)
+    };
+
+    private union Upload(SubmissionIdentity, IResult);
+
+    private static async Task<Upload> Read(Stream body, string boundary, SubmissionAuthentication authentication,
+        Guid key, string path, CancellationToken token)
+    {
+        await using var output = File.OpenWrite(path);
+        try
+        {
+            return await ReadParts(new MultipartReader(boundary, body), authentication, key, output, token);
+        }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == 413)
+        {
+            return ApiProblems.Error(413, "replay_too_large");
+        }
+        catch (InvalidDataException)
+        {
+            return ApiProblems.Error(400, "invalid_form");
+        }
+        catch (IOException) when (!token.IsCancellationRequested)
+        {
+            // MultipartReader reports a truncated boundary as an IOException.
+            return ApiProblems.Error(400, "invalid_form");
+        }
+    }
+
+    private static async Task<Upload> ReadParts(MultipartReader reader, SubmissionAuthentication authentication,
+        Guid key, Stream output, CancellationToken token)
+    {
+        var fields = new HashSet<string>(StringComparer.Ordinal);
+        AuthenticatedRoster? roster = null;
+        string? ruleset = null;
+        byte[]? digest = null;
+        while (await reader.ReadNextSectionAsync(token) is { } section)
+        {
+            if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition) ||
+                !disposition.DispositionType.Equals("form-data", StringComparison.OrdinalIgnoreCase) ||
+                HeaderUtilities.RemoveQuotes(disposition.Name).Value is not { } name || !fields.Add(name))
+            {
+                return ApiProblems.Error(400, "invalid_form");
+            }
+            switch (name)
+            {
+                case "participants":
+                    if (!MediaTypeHeaderValue.TryParse(section.ContentType, out var type) ||
+                        !type.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
+                        (type.Charset.HasValue && !HeaderUtilities.RemoveQuotes(type.Charset).Equals(
+                            "utf-8", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return ApiProblems.Error(400, "invalid_form");
+                    }
+                    var json = await Field(section.Body, SubmissionAuthentication.MaxBytes, token);
+                    switch (authentication.Check(json.Span))
+                    {
+                        case AuthenticatedRoster linked:
+                            roster = linked;
+                            break;
+                        case ExpiredSessions expired:
+                            return ApiProblems.Error(401, "session_expired", expired.Slots.ToDictionary(
+                                i => $"participants[{i}].token", _ => new[] { "session_expired" }));
+                        case ClaimError.InvalidClaims:
+                            return ApiProblems.Error(403, "invalid_claims");
+                        case ClaimError.InvalidForm:
+                            return ApiProblems.Error(400, "invalid_form");
+                    }
+                    break;
+                case "ruleset":
+                    ruleset = Encoding.UTF8.GetString((await Field(section.Body, 1024, token)).Span);
+                    break;
+                case "reqType":
+                    if (!(await Field(section.Body, 32, token)).Span.SequenceEqual("replayOnly"u8))
+                    {
+                        return ApiProblems.Error(400, "replay_only_required");
+                    }
+                    break;
+                case "gameVersion":
+                    await Field(section.Body, 1024, token);
+                    break;
+                case "replayFile":
+                    if (!MediaTypeHeaderValue.TryParse(section.ContentType, out var fileType) ||
+                        !fileType.MediaType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return ApiProblems.Error(400, "invalid_form");
+                    }
+                    switch (await SaveReplay(section.Body, output, token))
+                    {
+                        case IResult error:
+                            return error;
+                        case byte[] sha256:
+                            digest = sha256;
+                            break;
+                    }
+                    break;
+                default:
+                    return ApiProblems.Error(400, "invalid_form");
+            }
+        }
+
+        if (roster == null || string.IsNullOrWhiteSpace(ruleset) || digest == null)
+        {
+            return ApiProblems.Error(400, "invalid_form");
+        }
+        return new SubmissionIdentity(key, ruleset, digest, roster.Accounts);
+    }
+
+    private static async Task<ReadOnlyMemory<byte>> Field(Stream stream, int limit, CancellationToken token)
+    {
+        var buffer = new byte[limit + 1];
+        var size = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, token);
+        if (size > limit)
+        {
+            throw new InvalidDataException();
+        }
+        return buffer.AsMemory(0, size);
+    }
+
+    private union SavedReplay(byte[], IResult);
+
+    private static async Task<SavedReplay> SaveReplay(Stream body, Stream output, CancellationToken token)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[65536];
+        var total = 0;
+        int count;
+        while ((count = await body.ReadAsync(buffer, token)) > 0)
+        {
+            total += count;
+            if (total > ReplayVerifier.MaxReplayBytes)
+            {
+                return ApiProblems.Error(413, "replay_too_large");
+            }
+            sha.AppendData(buffer, 0, count);
+            try
+            {
+                await output.WriteAsync(buffer.AsMemory(0, count), token);
+            }
+            catch (IOException)
+            {
+                return ApiProblems.Error(503, "provider_unavailable", retryable: true);
+            }
+        }
+        if (total == 0)
+        {
+            throw new InvalidDataException();
+        }
+        return sha.GetHashAndReset();
+    }
+}
