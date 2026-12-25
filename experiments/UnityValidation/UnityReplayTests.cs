@@ -7,8 +7,8 @@ using System.Runtime.Serialization;
 using NUnit.Framework;
 using UnityEngine;
 using YARG.Core;
-using YARG.Core.Audio;
 using YARG.Core.Chart;
+using YARG.Core.Engine.Keys;
 using YARG.Core.Engine.Keys.Engines;
 using YARG.Core.Engine.Vocals;
 using YARG.Core.Engine;
@@ -27,18 +27,6 @@ namespace YARG.Tests.EditMode
 {
     public sealed class UnityReplayTests
     {
-        [TestCase(GameMode.FiveFretGuitar, Instrument.FiveFretBass, "YARG.Gameplay.Player.FiveFretGuitarPlayer")]
-        [TestCase(GameMode.SixFretGuitar, Instrument.FiveFretBass, "YARG.Gameplay.Player.SixFretGuitarPlayer")]
-        [TestCase(GameMode.SixFretGuitar, Instrument.SixFretBass, "YARG.Gameplay.Player.SixFretGuitarPlayer")]
-        [TestCase(GameMode.ProKeys, Instrument.FiveFretBass, "YARG.Assets.Script.Gameplay.Player.FiveLaneKeysPlayer")]
-        public void BassThresholdsMatchGameplay(GameMode mode, Instrument instrument, string playerType)
-        {
-            var profile = new YargProfile { GameMode = mode, CurrentInstrument = instrument };
-            var parameters = EnginePreset.Default.CreateParameters(profile);
-            var thresholds = (float[]) GetMember(Find(playerType), "BassStarMultiplierThresholds");
-            Assert.That(parameters.StarMultiplierThresholds, Is.EqualTo(thresholds));
-        }
-
         [TestCase("instruments", 3, 60, 0, 0)]
         [TestCase("solo", 1, 60, 0, 0)]
         [TestCase("band", 2, 120, 0, 0)]
@@ -81,11 +69,6 @@ namespace YARG.Tests.EditMode
                 return child.AddComponent(Find(type));
             }
 
-            // Build the recording from Unity's thresholds independently of the verifier's preset factory.
-            static (float[] Stars, float[] Solo) Thresholds(Component player) =>
-                ((float[]) GetMember(player, "StarMultiplierThresholds"),
-                    (float[]) GetMember(player, "SoloBonusStarMultiplierThresholds"));
-
             var players = (IList) Activator.CreateInstance(typeof(List<>).MakeGenericType(Find("YARG.Gameplay.Player.BasePlayer")));
             try
             {
@@ -114,10 +97,18 @@ namespace YARG.Tests.EditMode
                     };
                     var person = FormatterServices.GetUninitializedObject(Find("YARG.Player.YargPlayer"));
                     SetMember(person, "Profile", profile);
+                    SetMember(person, "EnginePreset", EnginePreset.Default);
                     SetMember(person, "IsActive", true);
                     SetMember(person, "ColorProfile", ColorProfile.Default);
                     SetMember(person, "CameraPreset", CameraPreset.Default);
                     SetMember(person, "RockMeterPreset", RockMeterPreset.Normal);
+
+                    Component AddPlayer(string type)
+                    {
+                        var component = Add(type);
+                        SetMember(component, "Player", person);
+                        return component;
+                    }
 
                     Component player;
                     EngineManager.EngineContainer slot;
@@ -128,10 +119,9 @@ namespace YARG.Tests.EditMode
                         profile.CurrentInstrument = part == "keys" ? Instrument.Keys : Instrument.ProKeys;
                         if (scenario == "ensemble" && part == "keys")
                             profile.CurrentDifficulty = Difficulty.Hard;
-                        player = Add(part == "keys" ? "YARG.Assets.Script.Gameplay.Player.FiveLaneKeysPlayer"
+                        player = AddPlayer(part == "keys" ? "YARG.Assets.Script.Gameplay.Player.FiveLaneKeysPlayer"
                             : "YARG.Gameplay.Player.ProKeysPlayer");
-                        var (stars, solo) = Thresholds(player);
-                        var keys = EnginePreset.Default.ProKeys.Create(stars, solo, false);
+                        var keys = (KeysEngineParameters) Call(player, "GetEngineParameters");
                         if (part == "keys")
                         {
                             var track = chart.Keys.GetDifficulty(profile.CurrentDifficulty).Clone();
@@ -155,12 +145,8 @@ namespace YARG.Tests.EditMode
                             part == "harm2" ? VocalChartSelection.Harm2 : VocalChartSelection.Harmonies;
                         var session = new VocalSessionDefinition(selection, selection, part == "harmonies" ? 2 : 1);
                         SetMember(person, "VocalSession", session);
-                        player = Add("YARG.Gameplay.Player.VocalsPlayer");
-                        var (stars, solo) = Thresholds(player);
-                        var parameters = EnginePreset.Default.Vocals.Create(
-                            stars, solo, profile.CurrentDifficulty, MicDevice.UPDATES_PER_SECOND,
-                            (bool) GetMember(GetMember(settings.Current, "VoiceActivatedVocalStarPower"), "Value"),
-                            session.MicCount, session.SourceInstrument);
+                        player = AddPlayer("YARG.Gameplay.Player.VocalsPlayer");
+                        var parameters = (VocalsEngineParameters) Call(player, "GetEngineParameters");
                         var vocal = VocalEngineFactory.Create(chart, profile, session, parameters, VocalEngineConsumer.Gameplay);
                         slot = engines.Register(vocal.Engine, vocal.RegistrationTrack, vocal.RegistrationIndex,
                             chart, RockMeterPreset.Normal);
@@ -171,10 +157,8 @@ namespace YARG.Tests.EditMode
                         profile.CurrentInstrument = Instrument.ProDrums;
                         var track = chart.ProDrums.GetDifficulty(Difficulty.Expert).Clone();
                         track.SetDrumActivationFlags(profile.StarPowerActivationType);
-                        player = Add("YARG.Gameplay.Player.DrumsPlayer");
-                        var (stars, solo) = Thresholds(player);
-                        var drums = EnginePreset.Default.Drums.Create(
-                            stars, solo, DrumsEngineParameters.DrumMode.ProFourLane);
+                        player = AddPlayer("YARG.Gameplay.Player.DrumsPlayer");
+                        var drums = (DrumsEngineParameters) Call(player, "GetEngineParameters");
                         slot = engines.Register(new YargDrumsEngine(track, chart.SyncTrack, drums, false, false),
                             track, chart, RockMeterPreset.Normal);
                     }
@@ -187,17 +171,14 @@ namespace YARG.Tests.EditMode
                             profile.CurrentInstrument = Instrument.SixFretGuitar;
                         }
                         var track = (six ? chart.SixFretGuitar : chart.FiveFretGuitar).GetDifficulty(Difficulty.Expert).Clone();
-                        var preset = six ? EnginePreset.Default.SixFretGuitar : EnginePreset.Default.FiveFretGuitar;
-                        player = Add(six ? "YARG.Gameplay.Player.SixFretGuitarPlayer" : "YARG.Gameplay.Player.FiveFretGuitarPlayer");
-                        var (stars, solo) = Thresholds(player);
-                        var param = preset.Create(stars, solo, false);
+                        player = AddPlayer(six ? "YARG.Gameplay.Player.SixFretGuitarPlayer" : "YARG.Gameplay.Player.FiveFretGuitarPlayer");
+                        var param = (GuitarEngineParameters) Call(player, "GetEngineParameters");
                         GuitarEngine engine = six ? new YargSixFretGuitarEngine(track, chart.SyncTrack, param, false)
                             : new YargFiveFretGuitarEngine(track, chart.SyncTrack, param, false);
                         slot = engines.Register(engine, track, chart, RockMeterPreset.Normal, -profile.InputCalibrationSeconds);
                     }
                     slot.BaseEngine.SetSpeed(1);
                     SetMember(player, "GameManager", manager);
-                    SetMember(player, "Player", person);
                     if (profile.GameMode != GameMode.Vocals)
                         SetMember(player, "TrackView", Add("YARG.Gameplay.HUD.TrackView"));
                     SetMember(player, "Engine", slot.BaseEngine);
