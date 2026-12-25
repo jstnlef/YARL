@@ -2,6 +2,7 @@ using YARG.Core;
 using YARG.Core.Chart;
 using YARG.Core.Engine;
 using YARG.Core.Engine.Vocals;
+using YARG.Core.Game;
 using YARG.Core.Replays.Analyzer;
 
 namespace YARL.Verification;
@@ -37,7 +38,7 @@ internal static class ExpertBandReference
             bot.StarPowerActivationType = StarPowerActivationType.RightmostNote;
 
             var session = slot is VocalReplaySlot vocals ? ExpertSession(chart, vocals.Session) : null;
-            var parameters = RankedEligibility.DefaultParameters(bot, session);
+            var parameters = EnginePreset.Default.CreateParameters(bot, session);
             if (parameters is null)
             {
                 return ReferenceFailure.UnsupportedMode;

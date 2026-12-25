@@ -46,9 +46,8 @@ public sealed class InstrumentCoverageTests
             GameMode = mode, CurrentInstrument = instrument, CurrentDifficulty = Difficulty.Hard,
             EnginePreset = EnginePreset.Default.Id
         };
-        var parameters = RankedEligibility.DefaultParameters(profile);
+        var parameters = EnginePreset.Default.CreateParameters(profile);
         Assert.NotNull(parameters);
-        parameters.SongSpeed = parameters.HitWindow.Scale = 1;
         BaseStats stats = parameters switch
         {
             DrumsEngineParameters => new DrumsStats(),
@@ -112,12 +111,4 @@ public sealed class InstrumentCoverageTests
                 Add(chart.GetFiveFretTrack(instrument), new GuitarNote(FiveFretGuitarFret.Green, 0, 0, 0, 1, 0, 960, 0));
         }
     }
-
-    [Theory]
-    [InlineData(GameMode.EliteDrums, Instrument.EliteDrums)]
-    [InlineData(GameMode.FiveLaneDrums, Instrument.ProDrums)]
-    [InlineData(GameMode.ProKeys, Instrument.SixLaneKeys)]
-    [InlineData(GameMode.ProGuitar, Instrument.ProGuitar_17Fret)]
-    public void UnhandledPartsHaveNoRankedDefaults(GameMode mode, Instrument instrument) =>
-        Assert.Null(RankedEligibility.DefaultParameters(new YargProfile { GameMode = mode, CurrentInstrument = instrument }));
 }
