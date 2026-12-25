@@ -1,4 +1,5 @@
 """Compare YARG's Unity gameplay scores with an isolated native YARL server."""
+import hashlib
 import json
 import math
 import os
@@ -16,7 +17,7 @@ CASES = ["solo", "band", "paused", "excessive-pauses", "calibrated-expired",
          "keys", "keys-miss", "pro-keys", "vocals", "harmonies", "harm2", "ensemble", "ensemble-expert"]
 
 
-def verify(url, folder):
+def verify(url, folder, manifest_sha256, song_hashes):
     replay, = folder.glob("*.replay")
     live = [list(map(int, row.split(","))) for row in (folder / "live.csv").read_text().splitlines()]
     response = subprocess.check_output([
@@ -24,6 +25,9 @@ def verify(url, folder):
         "-F", f"replayFile=@{replay}", url + "/submissions"
     ])
     result = json.loads(response)["data"]
+    if result.get("catalogManifestSha256") != manifest_sha256 or result["songHash"] not in song_hashes:
+        print(folder.name, "wrong catalog revision or song", flush=True)
+        return False
     players = [[p["calculatedScore"], p["calculatedBandBonus"]] for p in result["players"]]
     denied = folder.name == "excessive-pauses"
     expected = "ineligible" if denied else "eligible"
@@ -83,18 +87,20 @@ def main(executable, recordings):
                     if (unknown["isOfficial"] or unknown["songEligible"] or unknown["submissionAllowed"]
                             or unknown["reasonCode"] != "not_in_official_catalog"):
                         raise RuntimeError(f"Unexpected unknown song status: {unknown}")
-                songs = json.loads((release / "catalog.json").read_text())["songs"]
-                if len(songs) != 2:
+                manifest = (release / "catalog.json").read_bytes()
+                manifest_sha256 = hashlib.sha256(manifest).hexdigest()
+                song_hashes = {song["songHash"] for song in json.loads(manifest)["songs"]}
+                if len(song_hashes) != 2:
                     raise RuntimeError("Expected both Unity test charts")
-                for song in songs:
-                    with urllib.request.urlopen(f"{url}/songs/{song['songHash']}/status", timeout=10) as status:
+                for song_hash in song_hashes:
+                    with urllib.request.urlopen(f"{url}/songs/{song_hash}/status", timeout=10) as status:
                         data = json.load(status)["data"]
                         if data["releaseTag"] != "unity-test-2":
                             raise RuntimeError("Wrong catalog release")
                         if not (data["isOfficial"] and data["songEligible"] and not data["submissionAllowed"]
                                 and data["reasonCode"] == "replay_upload_disabled"):
                             raise RuntimeError(f"Unexpected ranked submission status: {data}")
-                failures = [case for case in CASES if not verify(url, recordings / case)]
+                failures = [case for case in CASES if not verify(url, recordings / case, manifest_sha256, song_hashes)]
                 if failures:
                     raise SystemExit("Validation failed: " + ", ".join(failures))
             finally:

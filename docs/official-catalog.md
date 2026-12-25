@@ -26,6 +26,14 @@ export Leaderboards__OfficialSongCatalog__ReleaseDirectories__0=/catalog/officia
 ./YARL --urls http://127.0.0.1:5080
 ```
 
+## Tracing a verification
+
+Archive the original release directory with the validator build and ruleset. Match the verification result’s `catalogManifestSha256` against the exact bytes of the archived `catalog.json`. Then look up `songHash` in that manifest to recover the chart and INI digests. This identifies what the server used. A replay cannot establish which INI the player had installed. Development library scans omit the manifest digest.
+
+An unrelated song update changes the manifest digest. Keep existing standings when the scoring inputs remain equivalent. For changed charts or settings, [review BTracks](btrack-audit.md) for the played parts and, for bands, the all-Expert reference lineup. A change in the reference alone can change the ranking.
+
+Activate a different directory by restarting the provider. Leave the old directory read-only until outstanding requests finish. To roll back, reactivate the archived directory without regenerating its manifest.
+
 ## First official rehearsal
 
 Choose a known chart and a chart outside the release. Confirm the expected release identity and exclusion, then verify a fresh Unity recording against the imported chart. Compare the per-player points, shared bonuses and reference with the same Core revision. Retain the verified release identity with the results. Switch to the prior directory and restart to exercise rollback when a prior release is available. Confirm the previous identities return before switching back.

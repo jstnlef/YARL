@@ -25,6 +25,7 @@ internal enum VerificationFailure
 
 internal sealed record PerformanceAssessment(
     SongHash SongHash,
+    string? CatalogManifestSha256,
     int ReplayVersion,
     int EngineVersion,
     int ValidatorEngineVersion,

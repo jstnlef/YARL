@@ -38,7 +38,7 @@ internal sealed class ReplayVerifier(
             };
         }
 
-        if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || catalog.Describe(hash) is null)
+        if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || catalog.Find(hash) is not { } entry)
         {
             return RejectionReason.UnofficialSong;
         }
@@ -52,7 +52,7 @@ internal sealed class ReplayVerifier(
         ReplayAnalyzer analyzer;
         try
         {
-            if (catalog.OpenForVerification(hash) is not { } loadedChart)
+            if (entry.LoadChart() is not { } loadedChart)
             {
                 return VerificationFailure.ChartUnavailable;
             }
@@ -103,7 +103,7 @@ internal sealed class ReplayVerifier(
             }
         }
 
-        return new PerformanceAssessment(hash, info.ReplayVersion,
+        return new PerformanceAssessment(hash, entry.ManifestSha256, info.ReplayVersion,
             info.EngineVersion, ReplayIO.ENGINE_VERSION, verified, info.BandScore, playerTotal, bandBonus,
             reference, players, new EligibilityDecision(policy.Decision, [.. policy.Reasons]));
     }

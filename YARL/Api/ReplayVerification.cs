@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using YARL.Verification;
 
 namespace YARL.Api;
@@ -20,6 +21,9 @@ public sealed record ReplayVerification(
     string Eligibility,
     string[] Reasons)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CatalogManifestSha256 { get; init; }
+
     internal static ReplayVerification From(PerformanceAssessment assessment)
     {
         var eligibility = assessment.Eligibility;
@@ -31,7 +35,10 @@ public sealed record ReplayVerification(
                 p.GameMode.ToString(), p.Difficulty.ToString(), p.RecordedScore, p.CalculatedScore,
                 p.RecordedBandBonus, p.CalculatedBandBonus, p.StatsMatch)).ToArray(),
             RankedEligibility.Ruleset, Code(assessment.ReplayEligibility.Status), Code(eligibility.Status),
-            eligibility.Reasons.Select(Code).ToArray());
+            eligibility.Reasons.Select(Code).ToArray())
+        {
+            CatalogManifestSha256 = assessment.CatalogManifestSha256
+        };
     }
 
     private static string Code(EligibilityStatus value) => value switch

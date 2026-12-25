@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
-using System.Security.Cryptography;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,6 +57,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         Assert.Equal(ReferenceFailure.EmptyPart, assessment.Reference.Value);
         var response = ReplayVerification.From(assessment);
         Assert.True(response.ScoreVerified);
+        Assert.Null(response.CatalogManifestSha256);
         Assert.Null(response.ExpertReferenceScore);
         Assert.Null(response.NormalizedBandPercent);
         Assert.Equal("indeterminate", response.ReplayEligibility);
@@ -285,15 +286,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         Assert.Equal(song.Hash.ToString().ToLowerInvariant(), entry.SongHash);
         Assert.Equal(2, Directory.GetFiles(Path.Combine(output, entry.SongHash)).Length);
         File.Delete(Path.Combine(_root.FullName, "notes.chart"));
-        using var server = factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("Leaderboards:EnableReplayVerification", "true");
-            builder.ConfigureServices(services => services.PostConfigure<OfficialSongCatalogOptions>(options =>
-            {
-                options.Songs.Clear();
-                options.ReleaseDirectories = [output];
-            }));
-        });
+        using var server = Activate(output);
         using var client = server.CreateClient();
         var provider = await client.GetFromJsonAsync<ApiEnvelope<ProviderInfoResponse>>("/provider/info", _token);
         Assert.False(provider!.Data.Capabilities.SupportsReplayUpload);
@@ -303,15 +296,110 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         Assert.False(status.Data.SubmissionAllowed);
         Assert.Equal("replay_upload_disabled", status.Data.ReasonCode);
         Assert.Equal("yarn", status.Data.SourceFamily);
+        Assert.Equal(release.ProfileId, status.Data.ProfileId);
         Assert.Equal(release.ReleaseId, status.Data.ReleaseId);
+        Assert.Equal(release.Tag, status.Data.ReleaseTag);
         using var response = await Upload(client, bytes);
         response.EnsureSuccessStatusCode();
-        Assert.True((await response.Content.ReadFromJsonAsync<ApiEnvelope<ReplayVerification>>(_token))!.Data.ScoreVerified);
+        var result = (await response.Content.ReadFromJsonAsync<ApiEnvelope<ReplayVerification>>(_token))!.Data;
+        Assert.True(result.ScoreVerified);
+        Assert.Equal(entry.SongHash, result.SongHash);
+        Assert.Equal(ManifestDigest(output), result.CatalogManifestSha256);
 
         File.AppendAllText(Path.Combine(output, entry.SongHash, "song.ini"), "hopo_frequency = 11");
         using var changed = await Upload(client, bytes);
         Assert.Contains("chart_unavailable", await changed.Content.ReadAsStringAsync(_token));
     }
+
+    [Fact]
+    public void ManifestDigestIsPinnedAtActivationAndIndependentOfScoring()
+    {
+        var song = CreateSong();
+        var path = Path.Combine(_root.FullName, "attempt.replay");
+        File.WriteAllBytes(path, CreateReplay(song, 1, false));
+        var output = Path.Combine(_root.FullName, "release");
+        OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output);
+        using var original = Activate(output);
+        var first = Verify(original, path);
+
+        File.AppendAllText(Path.Combine(output, "catalog.json"), "\n");
+        using var updated = Activate(output);
+        var second = Verify(updated, path);
+
+        Assert.Equal(first.CatalogManifestSha256, Verify(original, path).CatalogManifestSha256);
+        Assert.Equal(ManifestDigest(output), second.CatalogManifestSha256);
+        Assert.NotEqual(first.CatalogManifestSha256, second.CatalogManifestSha256);
+        Assert.Equal(first.SongHash, second.SongHash);
+        Assert.True(first.ScoreVerified && second.ScoreVerified);
+        Assert.Equal(first.CalculatedPlayerTotal, second.CalculatedPlayerTotal);
+    }
+
+    [Fact]
+    public void IniOnlyRevisionChangesScoringAndRollbackRestoresOriginalEvidence()
+    {
+        var song = CreateSong(sustainTicks: 48);
+        var path = Path.Combine(_root.FullName, "attempt.replay");
+        File.WriteAllBytes(path, CreateReplay(song, 1, false));
+        var profile = WriteProfile();
+        var active = Path.Combine(_root.FullName, "active");
+        var previous = Path.Combine(_root.FullName, "previous");
+        var source = _root.CreateSubdirectory("source").FullName;
+        foreach (var name in new[] { "song.ini", "notes.chart" })
+        {
+            File.Move(Path.Combine(_root.FullName, name), Path.Combine(source, name));
+        }
+
+        var before = OfficialRelease.Import(profile, "yarg", source, active);
+        using var original = Activate(active);
+        var first = Verify(original, path);
+        Assert.True(first.ScoreVerified);
+        Assert.Equal(ManifestDigest(active), first.CatalogManifestSha256);
+
+        // Reuse even the launcher IDs. Only the parser input changes.
+        Directory.Move(active, previous);
+        File.AppendAllText(Path.Combine(source, "song.ini"), "sustain_cutoff_threshold = 96\n");
+        var after = OfficialRelease.Import(profile, "yarg", source, active);
+        using var updated = Activate(active);
+        var second = Verify(updated, path);
+        Assert.Equal(first.SongHash, second.SongHash);
+        Assert.Equal(before.ReleaseId, after.ReleaseId);
+        Assert.Equal(before.Songs.Single().ChartSha256, after.Songs.Single().ChartSha256);
+        Assert.NotEqual(before.Songs.Single().IniSha256, after.Songs.Single().IniSha256);
+        Assert.Equal(ManifestDigest(active), second.CatalogManifestSha256);
+        Assert.NotEqual(first.CatalogManifestSha256, second.CatalogManifestSha256);
+        Assert.True(second.CalculatedPlayerTotal < first.CalculatedPlayerTotal);
+        Assert.False(second.ScoreVerified);
+
+        // An already-open host cannot silently switch to the replacement files.
+        Assert.Equal(VerificationFailure.ChartUnavailable,
+            original.Services.GetRequiredService<ReplayVerifier>().Verify(path).Value);
+        Assert.Equal(ManifestDigest(previous), ReplayVerification.From(first).CatalogManifestSha256);
+
+        Directory.Move(active, Path.Combine(_root.FullName, "updated"));
+        Directory.Move(previous, active);
+        using var rollback = Activate(active);
+        var restored = Verify(rollback, path);
+        Assert.True(restored.ScoreVerified);
+        Assert.Equal(first.CatalogManifestSha256, restored.CatalogManifestSha256);
+        Assert.Equal(first.CalculatedPlayerTotal, restored.CalculatedPlayerTotal);
+    }
+
+    private static PerformanceAssessment Verify(WebApplicationFactory<Program> server, string path) =>
+        Assert.IsType<PerformanceAssessment>(server.Services.GetRequiredService<ReplayVerifier>().Verify(path).Value);
+
+    private static string ManifestDigest(string directory) =>
+        Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(directory, "catalog.json"))));
+
+    private WebApplicationFactory<Program> Activate(string output) =>
+        factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Leaderboards:EnableReplayVerification", "true");
+            builder.ConfigureServices(services => services.PostConfigure<OfficialSongCatalogOptions>(options =>
+            {
+                options.Songs.Clear();
+                options.ReleaseDirectories = [output];
+            }));
+        });
 
     [Fact]
     public void ImportRejectsUnexpectedSongsAndNeverOverwritesARelease()
@@ -322,7 +410,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         Assert.False(Directory.Exists(output));
         OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output);
         Assert.Throws<IOException>(() => OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output));
-        Assert.Single(OfficialRelease.Open(output));
+        Assert.Single(OfficialRelease.Open(output).Entries);
     }
 
     [Theory]
@@ -336,7 +424,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         var release = OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output);
         var folder = name == "profile.json" ? output : Path.Combine(output, release.Songs.Single().SongHash);
         File.AppendAllText(Path.Combine(folder, name), " ");
-        Assert.Throws<InvalidDataException>(() => OfficialRelease.Open(output).ToArray());
+        Assert.Throws<InvalidDataException>(() => OfficialRelease.Open(output));
     }
 
     private WebApplicationFactory<Program> Configure(string hash) =>
@@ -359,7 +447,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         return await client.PostAsync("/submissions", form, _token);
     }
 
-    private SongEntry CreateSong(Difficulty difficulty = Difficulty.Expert)
+    private SongEntry CreateSong(Difficulty difficulty = Difficulty.Expert, int sustainTicks = 0)
     {
         var directory = _root.FullName;
         File.WriteAllText(Path.Combine(directory, "song.ini"), "[song]\nname = Test\nartist = Test Artist\nsong_length = 5000\n");
@@ -382,7 +470,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
             [{{difficulty}}Single]
             {
               384 = S 2 96
-              384 = N 0 0
+              384 = N 0 {{sustainTicks}}
               768 = S 2 96
               768 = N 0 0
               1152 = N 0 0

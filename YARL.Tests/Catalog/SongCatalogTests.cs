@@ -29,6 +29,6 @@ public class SongCatalogTests
         Assert.Equal("yarg", knownSong?.SourceFamily);
         Assert.Equal(knownSong, catalog.Describe(new SongHash(hash.Value.ToUpperInvariant())));
         Assert.Null(catalog.Describe(new SongHash("fedcba9876543210fedcba9876543210fedcba98")));
-        Assert.Null(catalog.OpenForVerification(hash));
+        Assert.Null(catalog.Find(hash)!.LoadChart());
     }
 }

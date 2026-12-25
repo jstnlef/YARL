@@ -89,7 +89,7 @@ internal sealed record OfficialRelease(int SchemaVersion, Guid ProfileId, Guid R
             File.WriteAllBytes(Path.Combine(staging.FullName, "catalog.json"),
                 JsonSerializer.SerializeToUtf8Bytes(release, CatalogJsonContext.Default.OfficialRelease));
             // Run the same validation as server startup before making the directory visible.
-            _ = Open(staging.FullName).ToArray();
+            _ = Open(staging.FullName);
             Directory.Move(staging.FullName, output);
             return release;
         }
@@ -99,11 +99,12 @@ internal sealed record OfficialRelease(int SchemaVersion, Guid ProfileId, Guid R
         }
     }
 
-    public static IEnumerable<CatalogEntry> Open(string directory)
+    public static (Guid ProfileId, IReadOnlyList<CatalogEntry> Entries) Open(string directory)
     {
         var root = Path.GetFullPath(directory);
-        var release = JsonSerializer.Deserialize(File.ReadAllBytes(Path.Combine(root, "catalog.json")),
-            CatalogJsonContext.Default.OfficialRelease);
+        var manifest = File.ReadAllBytes(Path.Combine(root, "catalog.json"));
+        var manifestSha256 = Convert.ToHexStringLower(SHA256.HashData(manifest));
+        var release = JsonSerializer.Deserialize(manifest, CatalogJsonContext.Default.OfficialRelease);
         if (release is not { SchemaVersion: 1, Songs.Length: > 0, SourceFamily: "yarg" or "yargdlc" or "yarn" }
             || release.ProfileId == Guid.Empty || release.ReleaseId == Guid.Empty || string.IsNullOrWhiteSpace(release.Tag))
             throw new InvalidDataException($"Invalid catalog at {root}.");
@@ -115,6 +116,7 @@ internal sealed record OfficialRelease(int SchemaVersion, Guid ProfileId, Guid R
             release.Songs.Length != profile.Metadata.Songs.Length)
             throw new InvalidDataException($"Catalog does not match its launcher release in {root}.");
 
+        var entries = new List<CatalogEntry>(release.Songs.Length);
         var expected = profile.Metadata.Songs.ToList();
         foreach (var chart in release.Songs)
         {
@@ -141,7 +143,8 @@ internal sealed record OfficialRelease(int SchemaVersion, Guid ProfileId, Guid R
                 ProfileId = release.ProfileId, ReleaseId = release.ReleaseId, ReleaseTag = release.Tag,
                 Artist = chart.Artist
             };
-            yield return new CatalogEntry(metadata, Load);
+            entries.Add(new CatalogEntry(metadata, Load, manifestSha256));
         }
+        return (release.ProfileId, entries);
     }
 }

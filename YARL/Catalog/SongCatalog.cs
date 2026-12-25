@@ -35,9 +35,11 @@ internal sealed class SongCatalog
         var profiles = new HashSet<Guid>();
         foreach (var directory in options.Value.ReleaseDirectories)
         {
-            var entries = OfficialRelease.Open(directory).ToArray();
-            if (!profiles.Add(entries[0].Metadata.ProfileId!.Value))
-                throw new InvalidDataException($"Multiple releases configured for profile {entries[0].Metadata.ProfileId}.");
+            var (profileId, entries) = OfficialRelease.Open(directory);
+            if (!profiles.Add(profileId))
+            {
+                throw new InvalidDataException($"Multiple releases configured for profile {profileId}.");
+            }
             foreach (var entry in entries)
                 if (!songs.TryAdd(entry.Metadata.SongHash.Value, entry))
                     throw new InvalidDataException($"Duplicate official chart hash {entry.Metadata.SongHash}.");
@@ -46,9 +48,9 @@ internal sealed class SongCatalog
         _songs = songs;
     }
 
-    public SongMetadata? Describe(SongHash hash) => _songs.GetValueOrDefault(hash.Value)?.Metadata;
+    public SongMetadata? Describe(SongHash hash) => Find(hash)?.Metadata;
 
-    public SongChart? OpenForVerification(SongHash hash) => _songs.GetValueOrDefault(hash.Value)?.LoadChart();
+    public CatalogEntry? Find(SongHash hash) => _songs.GetValueOrDefault(hash.Value);
 
     private static SongCache? Scan(string? directory)
     {

@@ -2,7 +2,8 @@ using YARG.Core.Chart;
 
 namespace YARL.Catalog;
 
-internal sealed record CatalogEntry(SongMetadata Metadata, Func<SongChart?> LoadChart);
+// Local library entries have no release manifest.
+internal sealed record CatalogEntry(SongMetadata Metadata, Func<SongChart?> LoadChart, string? ManifestSha256 = null);
 
 internal sealed record SongMetadata(
     SongHash SongHash,
