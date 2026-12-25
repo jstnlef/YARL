@@ -13,6 +13,17 @@ namespace YARL.Tests.Verification;
 
 public sealed class InstrumentCoverageTests
 {
+    [Fact]
+    public void DistinguishesEngineOvercountsFromBotMisses()
+    {
+        var stats = new GuitarStats { TotalNotes = 2, NotesHit = 3 };
+        Assert.Equal(ReferenceFailure.InvalidStats, ExpertBandReference.CheckStats(stats));
+        stats.NotesHit = 1;
+        Assert.Equal(ReferenceFailure.BotMissed, ExpertBandReference.CheckStats(stats));
+        stats.NotesHit = 2;
+        Assert.Null(ExpertBandReference.CheckStats(stats));
+    }
+
     public static TheoryData<GameMode, Instrument> Parts()
     {
         var cases = new TheoryData<GameMode, Instrument>();
@@ -52,26 +63,35 @@ public sealed class InstrumentCoverageTests
 
         AddPart(Difficulty.Hard);
         var truncated = new ReplayAnalyzer(chart, Info(.9), data);
-        Assert.Contains("incomplete_part", RankedEligibility.Evaluate(truncated).Reasons);
+        Assert.Contains(EligibilityReason.IncompletePart, RankedEligibility.Evaluate(truncated).Reasons);
         var solo = new ReplayAnalyzer(chart, Info(3), data);
         Assert.True(RankedEligibility.Evaluate(solo).Passes);
-        Assert.Null(ExpertBandReference.Calculate(solo));
+        Assert.Equal(ReferenceFailure.MissingExpertDifficulty,
+            ExpertBandReference.Calculate(solo).Value);
 
         AddPart(Difficulty.Expert);
         var band = new ReplayAnalyzer(chart, Info(3, 2), new ReplayData(new(), new(), new(), true, [frame, frame], []));
         Assert.Equal(2, band.Slots.Count);
         Assert.NotSame(band.Slots[0], band.Slots[1]);
-        var score = ExpertBandReference.Calculate(band);
-        Assert.True(score > 0);
-        Assert.Equal(2 * ExpertBandReference.Calculate(solo), score);
+        var score = Assert.IsType<ExpertScore>(ExpertBandReference.Calculate(band).Value);
+        Assert.True(score.Value > 0);
+        var soloScore = Assert.IsType<ExpertScore>(ExpertBandReference.Calculate(solo).Value);
+        Assert.Equal(2 * soloScore.Value, score.Value);
         Assert.Equal(Difficulty.Hard, profile.CurrentDifficulty);
         Assert.False(profile.IsBot);
 
         parameters.StarMultiplierThresholds[0] = 2;
-        Assert.Contains("nondefault_parameters", RankedEligibility.Evaluate(new ReplayAnalyzer(chart, Info(3), data)).Reasons);
+        Assert.Contains(EligibilityReason.NondefaultParameters, RankedEligibility.Evaluate(new ReplayAnalyzer(chart, Info(3), data)).Reasons);
         profile.GameMode = GameMode.Vocals;
         profile.CurrentInstrument = Instrument.PartyVocals;
-        Assert.Equal(score, ExpertBandReference.Calculate(band));
+        Assert.Equal(score, ExpertBandReference.Calculate(band).Value);
+
+        if (instrument == Instrument.FiveFretGuitar)
+        {
+            chart.FiveFretGuitar.GetDifficulty(Difficulty.Expert).Notes.Clear();
+            Assert.Equal(ReferenceFailure.EmptyPart,
+                ExpertBandReference.Calculate(band).Value);
+        }
 
         void AddPart(Difficulty difficulty)
         {

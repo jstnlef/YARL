@@ -1,0 +1,64 @@
+using YARG.Core;
+using YARL.Catalog;
+
+namespace YARL.Verification;
+
+internal union VerificationOutcome(PerformanceAssessment, RejectionReason, VerificationFailure);
+
+internal enum RejectionReason
+{
+    UnsupportedEngineVersion,
+    UnsupportedReplayVersion,
+    InvalidReplay,
+    UnofficialSong,
+    InvalidSpeed,
+    InvalidInputs,
+    InvalidPause
+}
+
+internal enum VerificationFailure
+{
+    ChartUnavailable,
+    SimulationFailed,
+    IncompleteSimulation
+}
+
+internal sealed record PerformanceAssessment(
+    SongHash SongHash,
+    int ReplayVersion,
+    int EngineVersion,
+    int ValidatorEngineVersion,
+    bool ScoreVerified,
+    int ReplayHeaderScore,
+    long CalculatedPlayerTotal,
+    long BandBonusScore,
+    ExpertReference Reference,
+    PlayerAssessment[] Players,
+    EligibilityDecision ReplayEligibility)
+{
+    public long CalculatedBandScore => CalculatedPlayerTotal + BandBonusScore;
+    public long? ExpertReferenceScore => Reference switch
+    {
+        ExpertScore score => score.Value,
+        ReferenceFailure => null,
+        NotApplicable => null
+    };
+    public double? NormalizedBandPercent => 100d * CalculatedBandScore / ExpertReferenceScore;
+
+    // Standard replays cannot establish session history or account ownership.
+    public EligibilityDecision Eligibility => new(
+        ReplayEligibility.Status == EligibilityStatus.Ineligible
+            ? EligibilityStatus.Ineligible : EligibilityStatus.Indeterminate,
+        [.. ReplayEligibility.Reasons, EligibilityReason.SessionHistoryUnavailable, EligibilityReason.OwnershipUnverified]);
+}
+
+internal sealed record PlayerAssessment(
+    int Slot,
+    Instrument Instrument,
+    GameMode GameMode,
+    Difficulty Difficulty,
+    int RecordedScore,
+    int CalculatedScore,
+    int RecordedBandBonus,
+    int CalculatedBandBonus,
+    bool StatsMatch);

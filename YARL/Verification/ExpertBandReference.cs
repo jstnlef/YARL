@@ -13,9 +13,23 @@ using YARG.Core.Replays.Analyzer;
 
 namespace YARL.Verification;
 
+internal union ExpertReference(ExpertScore, ReferenceFailure, NotApplicable);
+internal readonly record struct ExpertScore(long Value);
+internal readonly record struct NotApplicable;
+
+internal enum ReferenceFailure
+{
+    MissingExpertDifficulty,
+    EmptyPart,
+    UnsupportedMode,
+    BotMissed,
+    InvalidStats,
+    CalculationFailed
+}
+
 internal static class ExpertBandReference
 {
-    public static long? Calculate(ReplayAnalyzer analyzer)
+    public static ExpertReference Calculate(ReplayAnalyzer analyzer)
     {
         var chart = analyzer.Chart;
         var manager = new EngineManager();
@@ -33,7 +47,7 @@ internal static class ExpertBandReference
                 var session = ExpertSession(chart, vocals.Session);
                 if (RankedEligibility.DefaultParameters(bot, session) is not VocalsEngineParameters parameters)
                 {
-                    return null;
+                    return ReferenceFailure.UnsupportedMode;
                 }
                 var vocal = VocalEngineFactory.Create(chart, bot, session, parameters, VocalEngineConsumer.Analyzer);
                 manager.Register(vocal.Engine, vocal.RegistrationTrack, vocal.RegistrationIndex,
@@ -41,10 +55,11 @@ internal static class ExpertBandReference
                 continue;
             }
 
+            var failure = ReferenceFailure.UnsupportedMode;
             switch (slot, RankedEligibility.DefaultParameters(bot))
             {
                 case (InstrumentReplaySlot<DrumNote> drums, DrumsEngineParameters parameters)
-                    when ExpertPart(drums) is { } notes:
+                    when ExpertPart(drums, out failure) is { } notes:
                 {
                     notes.SetDrumActivationFlags(StarPowerActivationType.RightmostNote);
                     manager.Register(new YargDrumsEngine(notes, chart.SyncTrack, parameters, true, slot.Mode == GameMode.EliteDrums),
@@ -52,14 +67,14 @@ internal static class ExpertBandReference
                     break;
                 }
                 case (InstrumentReplaySlot<ProKeysNote> keys, KeysEngineParameters parameters)
-                    when ExpertPart(keys) is { } notes:
+                    when ExpertPart(keys, out failure) is { } notes:
                 {
                     manager.Register(new YargProKeysEngine(notes, chart.SyncTrack, parameters, true),
                         notes, chart, RockMeterPreset.Normal);
                     break;
                 }
                 case (InstrumentReplaySlot<GuitarNote> guitar, GuitarEngineParameters parameters)
-                    when ExpertPart(guitar) is { } notes:
+                    when ExpertPart(guitar, out failure) is { } notes:
                 {
                     GuitarEngine engine = slot.Mode == GameMode.SixFretGuitar
                         ? new YargSixFretGuitarEngine(notes, chart.SyncTrack, parameters, true)
@@ -68,37 +83,57 @@ internal static class ExpertBandReference
                     break;
                 }
                 case (InstrumentReplaySlot<GuitarNote> keys, KeysEngineParameters parameters)
-                    when ExpertPart(keys) is { } notes:
+                    when ExpertPart(keys, out failure) is { } notes:
                 {
                     manager.Register(new YargFiveLaneKeysEngine(notes, chart.SyncTrack, parameters, true),
                         notes, chart, RockMeterPreset.Normal);
                     break;
                 }
                 default:
-                    return null;
+                    return failure;
             }
         }
 
-        foreach (var slot in manager.Engines) slot.BaseEngine.SetSpeed(1);
+        foreach (var slot in manager.Engines)
+        {
+            slot.BaseEngine.SetSpeed(1);
+        }
         manager.InitializeHappiness(true);
         const int fps = 60;
         var end = chart.GetEndTime() + 3;
         for (var frame = -fps; frame <= end * fps; frame++)
+        {
             manager.UpdateEngines((double)frame / fps);
+        }
 
         long total = 0;
         foreach (var slot in manager.Engines)
         {
             var stats = slot.BaseEngine.BaseStats;
-            if (stats.NotesMissed != 0 || stats.NotesHit == 0) return null;
+            if (CheckStats(stats) is { } failure)
+            {
+                return failure;
+            }
             total += (long)stats.TotalScore + stats.BandBonusScore;
         }
-        return total > 0 ? total : null;
+        return total > 0 ? new ExpertScore(total) : ReferenceFailure.InvalidStats;
     }
 
-    private static InstrumentDifficulty<T>? ExpertPart<T>(InstrumentReplaySlot<T> slot) where T : Note<T>
+    internal static ReferenceFailure? CheckStats(BaseStats stats)
+    {
+        // A negative miss count means the engine counted more hits than the chart contains.
+        if (stats.NotesMissed < 0 || stats.NotesHit < 0 || stats.TotalNotes <= 0)
+        {
+            return ReferenceFailure.InvalidStats;
+        }
+        return stats.NotesMissed > 0 ? ReferenceFailure.BotMissed : null;
+    }
+
+    private static InstrumentDifficulty<T>? ExpertPart<T>(InstrumentReplaySlot<T> slot,
+        out ReferenceFailure failure) where T : Note<T>
     {
         var part = slot.GetPart(Difficulty.Expert, leftyFlip: false);
+        failure = part is null ? ReferenceFailure.MissingExpertDifficulty : ReferenceFailure.EmptyPart;
         return part is { Notes.Count: > 0 } ? part.Clone() : null;
     }
 

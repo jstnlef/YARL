@@ -21,7 +21,7 @@ def verify(url, folder):
     live = [list(map(int, row.split(","))) for row in (folder / "live.csv").read_text().splitlines()]
     response = subprocess.check_output([
         "curl", "-fsS", "--max-time", "30", "-F", "reqType=replayOnly",
-        "-F", f"replayFile=@{replay}", url + "/replay/register"
+        "-F", f"replayFile=@{replay}", url + "/submissions"
     ])
     result = json.loads(response)["data"]
     players = [[p["calculatedScore"], p["calculatedBandBonus"]] for p in result["players"]]

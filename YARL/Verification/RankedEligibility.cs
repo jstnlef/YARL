@@ -9,24 +9,56 @@ using YARG.Core.Replays.Analyzer;
 
 namespace YARL.Verification;
 
+internal enum EligibilityStatus
+{
+    Eligible,
+    Ineligible,
+    Indeterminate
+}
+
+internal enum EligibilityReason
+{
+    NonstandardSpeed,
+    ExcessivePauses,
+    Modifiers,
+    Bot,
+    ReplayPlayer,
+    NondefaultPreset,
+    CustomRockMeter,
+    ParametersUnchecked,
+    NondefaultParameters,
+    EmptyPart,
+    IncompletePart,
+    ScoreOrStatsMismatch,
+    ExpertReferenceUnavailable,
+    SessionHistoryUnavailable,
+    OwnershipUnverified
+}
+
+internal sealed record EligibilityDecision(EligibilityStatus Status, EligibilityReason[] Reasons);
+
 // Only evaluates claims observable in a standard replay. Account attribution is separate.
 internal sealed class RankedEligibility
 {
     public const string Ruleset = "official-default-v1";
-    private readonly HashSet<string> _violations = [];
-    private readonly HashSet<string> _unknowns = [];
+    private readonly HashSet<EligibilityReason> _violations = [];
+    private readonly HashSet<EligibilityReason> _unknowns = [];
 
     public bool Passes => _violations.Count == 0 && _unknowns.Count == 0;
-    public string Decision => _violations.Count > 0 ? "ineligible" : Passes ? "eligible" : "indeterminate";
-    public IEnumerable<string> Reasons => _violations.Concat(_unknowns);
-    public void Reject(string reason) => _violations.Add(reason);
-    public void Unresolved(string reason) => _unknowns.Add(reason);
+    public EligibilityStatus Decision => _violations.Count > 0 ? EligibilityStatus.Ineligible
+        : Passes ? EligibilityStatus.Eligible : EligibilityStatus.Indeterminate;
+    public IEnumerable<EligibilityReason> Reasons => _violations.Concat(_unknowns);
+    public void Reject(EligibilityReason reason) => _violations.Add(reason);
+    public void Unresolved(EligibilityReason reason) => _unknowns.Add(reason);
 
     public static RankedEligibility Evaluate(ReplayAnalyzer analyzer)
     {
         var info = analyzer.Info;
         var policy = new RankedEligibility();
-        if (info.SongSpeed != 1) policy.Reject("nonstandard_speed");
+        if (info.SongSpeed != 1)
+        {
+            policy.Reject(EligibilityReason.NonstandardSpeed);
+        }
 
         // Match GameManager.CheckForRewindInvalidation: a one-second rewind per pause,
         // at most three seconds within an inclusive 20-second window of song time.
@@ -35,32 +67,52 @@ internal sealed class RankedEligibility
         {
             var time = info.Pauses[i].PauseTime;
             while (info.Pauses[start].PauseTime < time - 20) start++;
-            if (i - start + 1 > 3) policy.Reject("excessive_pauses");
+            if (i - start + 1 > 3)
+            {
+                policy.Reject(EligibilityReason.ExcessivePauses);
+            }
         }
 
         for (var i = 0; i < analyzer.Slots.Count; i++)
         {
             var slot = analyzer.Slots[i];
             var profile = slot.CloneProfile();
-            if (profile.CurrentModifiers != 0) policy.Reject("modifiers");
-            if (profile.IsBot) policy.Reject("bot");
-            if (info.Stats[i].IsReplayPlayer) policy.Reject("replay_player");
-            if (profile.EnginePreset != EnginePreset.Default.Id) policy.Reject("nondefault_preset");
+            if (profile.CurrentModifiers != 0)
+            {
+                policy.Reject(EligibilityReason.Modifiers);
+            }
+            if (profile.IsBot)
+            {
+                policy.Reject(EligibilityReason.Bot);
+            }
+            if (info.Stats[i].IsReplayPlayer)
+            {
+                policy.Reject(EligibilityReason.ReplayPlayer);
+            }
+            if (profile.EnginePreset != EnginePreset.Default.Id)
+            {
+                policy.Reject(EligibilityReason.NondefaultPreset);
+            }
             if (slot.CustomRockMeter != null)
-                policy.Unresolved("custom_rock_meter");
+            {
+                policy.Unresolved(EligibilityReason.CustomRockMeter);
+            }
 
             if (slot.Parameters.SongSpeed != 1)
             {
-                policy.Reject("nonstandard_speed");
+                policy.Reject(EligibilityReason.NonstandardSpeed);
                 continue;
             }
             var matches = MatchesDefault(profile, slot);
             if (matches is null)
             {
-                policy.Unresolved("parameters_unchecked");
+                policy.Unresolved(EligibilityReason.ParametersUnchecked);
                 continue;
             }
-            if (!matches.Value) policy.Reject("nondefault_parameters");
+            if (!matches.Value)
+            {
+                policy.Reject(EligibilityReason.NondefaultParameters);
+            }
 
             var (count, end) = slot switch
             {
@@ -71,8 +123,14 @@ internal sealed class RankedEligibility
                 InstrumentReplaySlot<GuitarNote> guitar => PartBounds(guitar.PlayedPart),
                 _ => throw new InvalidOperationException("Unknown replay slot.")
             };
-            if (count == 0) policy.Reject("empty_part");
-            if (info.ReplayLength < end) policy.Reject("incomplete_part");
+            if (count == 0)
+            {
+                policy.Reject(EligibilityReason.EmptyPart);
+            }
+            if (info.ReplayLength < end)
+            {
+                policy.Reject(EligibilityReason.IncompletePart);
+            }
         }
         return policy;
     }

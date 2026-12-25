@@ -25,37 +25,27 @@ internal sealed class ReplayVerifier(
         }
     };
 
-    public (ReplayVerification? Result, string? Error) Verify(string path)
+    public VerificationOutcome Verify(string path)
     {
         var (status, info, data) = ReplayIO.TryDeserialize(path, ReadOptions);
-        if (status == ReplayReadResult.InvalidEngineVersion)
-            return (null, "unsupported_engine_version");
-        if (status is ReplayReadResult.InvalidVersion or ReplayReadResult.MetadataOnly)
-            return (null, "unsupported_replay_version");
         if (status != ReplayReadResult.Valid)
-            return (null, "invalid_replay");
-
-        if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || catalog.Describe(hash) is null)
-            return (null, "unofficial_song");
-        if (data.PlayerCount < 1 || data.PlayerCount != info.Stats.Length ||
-            !double.IsFinite(info.ReplayLength) || info.ReplayLength is <= 0 or > 14400 ||
-            !float.IsFinite(info.SongSpeed) || info.SongSpeed <= 0)
-            return (null, "invalid_replay");
-
-        foreach (var frame in data.Frames)
         {
-            var speed = frame.EngineParameters.SongSpeed;
-            if (!double.IsFinite(speed) || speed <= 0) return (null, "invalid_speed");
-            var last = double.NegativeInfinity;
-            foreach (var input in frame.Inputs)
+            return status switch
             {
-                if (!double.IsFinite(input.Time) || input.Time < last) return (null, "invalid_inputs");
-                last = input.Time;
-            }
+                ReplayReadResult.InvalidEngineVersion => RejectionReason.UnsupportedEngineVersion,
+                ReplayReadResult.InvalidVersion or ReplayReadResult.MetadataOnly => RejectionReason.UnsupportedReplayVersion,
+                _ => RejectionReason.InvalidReplay
+            };
         }
 
-        if (info.Pauses.Any(p => !double.IsFinite(p.PauseTime) || !double.IsFinite(p.PauseLength) || p.PauseLength < 0))
-            return (null, "invalid_pause");
+        if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || catalog.Describe(hash) is null)
+        {
+            return RejectionReason.UnofficialSong;
+        }
+        if (ValidateInput(info, data) is { } rejection)
+        {
+            return rejection;
+        }
 
         AnalysisResult[] results;
         RankedEligibility policy;
@@ -63,7 +53,9 @@ internal sealed class ReplayVerifier(
         try
         {
             if (catalog.OpenForVerification(hash) is not { } loadedChart)
-                return (null, "chart_unavailable");
+            {
+                return VerificationFailure.ChartUnavailable;
+            }
             analyzer = new ReplayAnalyzer(loadedChart, info, data);
             // Evaluate the original parameters before simulation mutates engine state.
             policy = RankedEligibility.Evaluate(analyzer);
@@ -72,16 +64,90 @@ internal sealed class ReplayVerifier(
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Cannot read catalog chart for {SongHash}", hash);
-            return (null, "chart_unavailable");
+            return VerificationFailure.ChartUnavailable;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             logger.LogWarning(ex, "Cannot simulate replay for {SongHash}", hash);
-            return (null, "simulation_failed");
+            return VerificationFailure.SimulationFailed;
         }
 
-        if (results.Length != data.PlayerCount) return (null, "incomplete_simulation");
-        var players = new PlayerVerification[results.Length];
+        if (results.Length != data.PlayerCount)
+        {
+            return VerificationFailure.IncompleteSimulation;
+        }
+
+        var (players, playerTotal, bandBonus) = AssessPlayers(analyzer, results);
+        // YARG writes only individual scores to the header, then adds shared bonuses on the score screen.
+        var verified = playerTotal == info.BandScore && players.All(p => p.StatsMatch);
+        if (!verified)
+        {
+            policy.Reject(EligibilityReason.ScoreOrStatsMismatch);
+        }
+
+        ExpertReference reference = new NotApplicable();
+        if (players.Length > 1 && policy.Passes)
+        {
+            try
+            {
+                reference = ExpertBandReference.Calculate(analyzer);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                logger.LogWarning(ex, "Cannot calculate Expert reference for {SongHash}", hash);
+                reference = ReferenceFailure.CalculationFailed;
+            }
+            if (reference is ReferenceFailure)
+            {
+                policy.Unresolved(EligibilityReason.ExpertReferenceUnavailable);
+            }
+        }
+
+        return new PerformanceAssessment(hash, info.ReplayVersion,
+            info.EngineVersion, ReplayIO.ENGINE_VERSION, verified, info.BandScore, playerTotal, bandBonus,
+            reference, players, new EligibilityDecision(policy.Decision, [.. policy.Reasons]));
+    }
+
+    private static RejectionReason? ValidateInput(ReplayInfo info, ReplayData data)
+    {
+        if (data.PlayerCount < 1 || data.PlayerCount != info.Stats.Length ||
+            !double.IsFinite(info.ReplayLength) || info.ReplayLength is <= 0 or > 14400 ||
+            !float.IsFinite(info.SongSpeed) || info.SongSpeed <= 0)
+        {
+            return RejectionReason.InvalidReplay;
+        }
+
+        foreach (var frame in data.Frames)
+        {
+            var speed = frame.EngineParameters.SongSpeed;
+            if (!double.IsFinite(speed) || speed <= 0)
+            {
+                return RejectionReason.InvalidSpeed;
+            }
+            var last = double.NegativeInfinity;
+            foreach (var input in frame.Inputs)
+            {
+                if (!double.IsFinite(input.Time) || input.Time < last)
+                {
+                    return RejectionReason.InvalidInputs;
+                }
+                last = input.Time;
+            }
+        }
+
+        if (info.Pauses.Any(p => !double.IsFinite(p.PauseTime) || !double.IsFinite(p.PauseLength) || p.PauseLength < 0))
+        {
+            return RejectionReason.InvalidPause;
+        }
+
+        return null;
+    }
+
+    private static (PlayerAssessment[] Players, long PlayerTotal, long BandBonus) AssessPlayers(
+        ReplayAnalyzer analyzer, AnalysisResult[] results)
+    {
+        var info = analyzer.Info;
+        var players = new PlayerAssessment[results.Length];
         long playerTotal = 0;
         long bandBonus = 0;
         for (var i = 0; i < results.Length; i++)
@@ -94,35 +160,11 @@ internal sealed class ReplayVerifier(
             // Frame stats omit coda bonuses. The player summary includes them.
             var match = result.Passed && info.Stats[i].Score == score &&
                         result.OriginalStats.BandBonusScore == result.ResultStats.BandBonusScore;
-            players[i] = new(i, slot.Instrument.ToString(), slot.Mode.ToString(),
-                slot.Difficulty.ToString(), info.Stats[i].Score, score,
+            players[i] = new(i, slot.Instrument, slot.Mode,
+                slot.Difficulty, info.Stats[i].Score, score,
                 result.OriginalStats.BandBonusScore, result.ResultStats.BandBonusScore, match);
         }
 
-        // YARG writes only individual scores to the header, then adds shared bonuses on the score screen.
-        var verified = playerTotal == info.BandScore && players.All(p => p.StatsMatch);
-        if (!verified) policy.Reject("score_or_stats_mismatch");
-        var bandScore = playerTotal + bandBonus;
-        long? reference = null;
-        if (players.Length > 1 && policy.Passes)
-        {
-            try
-            {
-                reference = ExpertBandReference.Calculate(analyzer);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                logger.LogWarning(ex, "Cannot calculate Expert reference for {SongHash}", hash);
-            }
-        }
-        if (players.Length > 1 && policy.Passes && reference is null)
-            policy.Unresolved("expert_reference_unavailable");
-
-        return (new(hash.Value, info.ReplayVersion, info.EngineVersion, ReplayIO.ENGINE_VERSION,
-            verified, info.BandScore, playerTotal, bandBonus, bandScore,
-            reference, 100d * bandScore / reference,
-            players, RankedEligibility.Ruleset, policy.Decision,
-            policy.Decision == "ineligible" ? "ineligible" : "indeterminate",
-            [.. policy.Reasons, "session_history_unavailable", "ownership_unverified"]), null);
+        return (players, playerTotal, bandBonus);
     }
 }

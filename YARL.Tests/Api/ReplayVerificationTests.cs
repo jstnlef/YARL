@@ -29,10 +29,47 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
     public void Dispose() => _root.Delete(true);
 
     [Fact]
+    public void DistinguishesRejectedInputFromMissingCatalogFiles()
+    {
+        var song = CreateSong();
+        var bytes = CreateReplay(song, 1, false);
+        using var server = Configure(song.Hash.ToString());
+        var verifier = server.Services.GetRequiredService<ReplayVerifier>();
+        var path = Path.Combine(_root.FullName, "upload.replay");
+        File.WriteAllBytes(path, []);
+        Assert.Equal(RejectionReason.InvalidReplay, verifier.Verify(path).Value);
+
+        File.WriteAllBytes(path, bytes);
+        File.Delete(Path.Combine(_root.FullName, "notes.chart"));
+        Assert.Equal(VerificationFailure.ChartUnavailable, verifier.Verify(path).Value);
+    }
+
+    [Fact]
+    public void EmptyExpertPartKeepsVerifiedScoreAndPublicReasonOrder()
+    {
+        var song = CreateSong(Difficulty.Hard);
+        var bytes = CreateReplay(song, 2, false, firstDifficulty: Difficulty.Hard, otherDifficulty: Difficulty.Hard);
+        using var server = Configure(song.Hash.ToString());
+        var verifier = server.Services.GetRequiredService<ReplayVerifier>();
+        var path = Path.Combine(_root.FullName, "upload.replay");
+        File.WriteAllBytes(path, bytes);
+        var assessment = Assert.IsType<PerformanceAssessment>(verifier.Verify(path).Value);
+        Assert.Equal(ReferenceFailure.EmptyPart, assessment.Reference.Value);
+        var response = ReplayVerification.From(assessment);
+        Assert.True(response.ScoreVerified);
+        Assert.Null(response.ExpertReferenceScore);
+        Assert.Null(response.NormalizedBandPercent);
+        Assert.Equal("indeterminate", response.ReplayEligibility);
+        Assert.Equal("indeterminate", response.Eligibility);
+        Assert.Equal(["expert_reference_unavailable", "session_history_unavailable", "ownership_unverified"],
+            response.Reasons);
+    }
+
+    [Fact]
     public async Task VerificationRequiresOptIn()
     {
         using var client = factory.CreateClient();
-        using var response = await client.PostAsync("/replay/register", null, _token);
+        using var response = await client.PostAsync("/submissions", null, _token);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -319,15 +356,15 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         form.Add(new StringContent("replayOnly"), "reqType");
         form.Add(new ByteArrayContent(bytes), "replayFile", "test.replay");
         if (extraFile) form.Add(new ByteArrayContent([1]), "chartFile", "notes.chart");
-        return await client.PostAsync("/replay/register", form, _token);
+        return await client.PostAsync("/submissions", form, _token);
     }
 
-    private SongEntry CreateSong()
+    private SongEntry CreateSong(Difficulty difficulty = Difficulty.Expert)
     {
         var directory = _root.FullName;
         File.WriteAllText(Path.Combine(directory, "song.ini"), "[song]\nname = Test\nartist = Test Artist\nsong_length = 5000\n");
         File.WriteAllBytes(Path.Combine(directory, "song.ogg"), []);
-        File.WriteAllText(Path.Combine(directory, "notes.chart"), """
+        File.WriteAllText(Path.Combine(directory, "notes.chart"), $$"""
             [Song]
             {
               Resolution = 192
@@ -342,7 +379,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
             {
               384 = N 0 0
             }
-            [ExpertSingle]
+            [{{difficulty}}Single]
             {
               384 = S 2 96
               384 = N 0 0
@@ -359,7 +396,8 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
     private long _liveBonus;
 
     private byte[] CreateReplay(SongEntry song, int count, bool swapPoints, bool activate = false,
-        bool swapBonuses = false, bool includeBonusInHeader = false, Difficulty firstDifficulty = Difficulty.Expert)
+        bool swapBonuses = false, bool includeBonusInHeader = false, Difficulty firstDifficulty = Difficulty.Expert,
+        Difficulty otherDifficulty = Difficulty.Expert)
     {
         var manager = new EngineManager();
         var chart = song.LoadChart()!;
@@ -379,7 +417,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
             var profile = new YargProfile
             {
                 Name = $"Guest {i}", CurrentInstrument = Instrument.FiveFretGuitar,
-                CurrentDifficulty = i == 0 ? firstDifficulty : Difficulty.Expert, EnginePreset = EnginePreset.Default.Id
+                CurrentDifficulty = i == 0 ? firstDifficulty : otherDifficulty, EnginePreset = EnginePreset.Default.Id
             };
             var parameters = EnginePreset.Default.FiveFretGuitar.Create(
                 [.06f,.12f,.2f,.47f,.78f,1.15f], [.05f,.1f,.2f,.35f,.65f,.95f], false);

@@ -24,7 +24,7 @@ From another terminal, run
 
 ```sh
 curl -F reqType=replayOnly -F 'replayFile=@/absolute/path/to/song.replay' \
-  http://127.0.0.1:5080/replay/register
+  http://127.0.0.1:5080/submissions
 ```
 
 ## Interpreting a result

@@ -34,7 +34,7 @@ if (app.Environment.IsDevelopment())
     // Phase 0 accepts trusted local recordings only. No account or leaderboard writes.
     if (builder.Configuration.GetValue<bool>("Leaderboards:EnableReplayVerification"))
     {
-        RegisterReplayEndpoint.Map(app);
+        SubmitReplayEndpoint.Map(app);
     }
 }
 
