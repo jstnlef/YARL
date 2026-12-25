@@ -365,7 +365,8 @@ components:
       description: |
         One JSON array in replay slot order. Use null for each guest. At least
         one slot must be linked. Each account ID may appear only once and must
-        match its current session at this provider.
+        match its current session at this provider. The YARL pilot accepts
+        up to 32 slots and 16 KiB of UTF-8 JSON.
       examples:
         - [{ accountId: alice-id, token: '<alice-session>' }]
         - [{ accountId: alice-id, token: '<alice-session>' }, null, { accountId: bob-id, token: '<bob-session>' }]

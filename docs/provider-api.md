@@ -73,13 +73,15 @@ Solo play sends a one-element array. For Alice, a guest and Bob in replay slot o
 ]
 ```
 
+YARL checks up to 32 slots in one request. Keep the UTF-8 participants part within 16 KiB. Send only `accountId` and `token` for a linked slot. A missing field or duplicate JSON property returns `invalid_form`. All-guest rosters, duplicate accounts, a token belonging to a different account or a band on a solo-only provider return `invalid_claims`.
+
 The provider checks every token against its account and requires current consent. Require exactly one entry per replay slot, at least one linked account and no repeated account IDs. Guests may repeat. Derive the chart, lineup and score from the catalog and replay. Credit the whole performance or none of it.
 
 These tokens can be reused for other account actions. Keep them in the game's provider-specific session store. Exclude them from queued attempts, replay files, submission records, traces, logs and error responses. Disable request body logging for this route. Never forward a submission on redirect.
 
 ### Decisions and retries
 
-If Bob's session expires, return HTTP 401 with `code: session_expired`. Identify the affected slot by its zero-based position in `errors`, for example `{"participants[2].token": ["session_expired"]}`. Hold the entire attempt until Bob signs in again. Retry with his new token in the same position. Never drop a linked participant, replace one with a guest or switch accounts. Stop on revoked consent.
+If Bob's session expires, return HTTP 401 with `code: session_expired`. Identify every affected slot by its zero-based position in `errors`, for example `{"participants[2].token": ["session_expired"]}`. Hold the entire attempt until Bob signs in again. Retry with his new token in the same position. Never drop a linked participant, replace one with a guest or switch accounts. Stop on revoked consent.
 
 Authenticate every linked account on every retry before returning a stored decision. Use the provider and submission key to identify retries. Bind the decision to the exact replay bytes, ruleset and ordered account IDs including guest positions. Reject changes under the same key with `idempotency_conflict`. Renewed tokens, multipart boundaries and optional game version diagnostics do not change the identity of a submission.
 

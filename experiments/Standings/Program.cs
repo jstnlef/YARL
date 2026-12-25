@@ -71,7 +71,7 @@ static void Run(string path, bool band, int attempts, int competitors, int board
     var board = Board.From(assessment);
     var label = $"{(band ? "band" : "solo")},{attempts},{competitors},{boards}";
 
-    AuthorizedSubmission Request()
+    SubmissionIdentity Request()
     {
         var key = Guid.NewGuid();
         return new(key, board.Ruleset, key.ToByteArray(),
@@ -304,7 +304,7 @@ static void CompareWrites(string directory, bool band, int boards)
         var player = random.Next(competitors) * 2;
         var bytes = new byte[16];
         random.NextBytes(bytes);
-        var request = new AuthorizedSubmission(new Guid(bytes), baseAssessment.Validator.Ruleset, bytes,
+        var request = new SubmissionIdentity(new Guid(bytes), baseAssessment.Validator.Ruleset, bytes,
             band ? [Account(player), Account(player + 1), null] : [Account(player)]);
         return (Request: request, Assessment: songs[i % boards]);
     }).ToArray();

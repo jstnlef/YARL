@@ -26,7 +26,7 @@ public sealed class StandingsStoreTests : IDisposable
 
     public void Dispose() => _root.Delete(true);
 
-    private static AuthorizedSubmission Request(params string?[] accounts) =>
+    private static SubmissionIdentity Request(params string?[] accounts) =>
         new(Guid.NewGuid(), Validator.Ruleset, [1, 2, 3], [.. accounts]);
 
     private static PerformanceAssessment Assessment(int score, long? reference = null, int count = 1,
@@ -150,7 +150,7 @@ public sealed class StandingsStoreTests : IDisposable
         var assessment = Assessment(100, 200, 3);
         var decision = _store.Record(request, assessment);
         Assert.Equal(decision.SubmissionId, _store.Record(request, assessment).SubmissionId);
-        AuthorizedSubmission[] changes =
+        SubmissionIdentity[] changes =
         [
             new(request.Key, request.Ruleset, [1, 2], request.Accounts),
             new(request.Key, "other", [1, 2, 3], request.Accounts),

@@ -16,10 +16,12 @@ using YARG.Core.Input;
 using YARG.Core.Replays;
 using YARG.Core.Song;
 using YARG.Core.Song.Cache;
+using YARL.Accounts;
 using YARL.Api;
 using YARL.Catalog;
 using YARL.Standings;
 using YARL.Verification;
+using static YARL.Tests.Api.SubmissionAuthenticationTests;
 
 namespace YARL.Tests.Api;
 
@@ -404,11 +406,57 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         var board = Board.From(assessment);
         Assert.Empty(store.ReadBoard(board).Entries);
 
-        var request = new AuthorizedSubmission(Guid.NewGuid(), board.Ruleset, bytes, "Alice", null);
+        var request = new SubmissionIdentity(Guid.NewGuid(), board.Ruleset, bytes, "Alice", null);
         store.Record(request, assessment);
         var entry = Assert.Single(new StandingsStore(database).ReadBoard(board).Entries);
         Assert.Equal(assessment.CalculatedBandScore, entry.Score);
         Assert.Equal(assessment.ExpertReferenceScore, entry.ExpertReferenceScore);
+    }
+
+    [Fact]
+    public void RetryingARecordedBandRequiresFreshSessionsForTheSameSlots()
+    {
+        var song = CreateSong();
+        var bytes = CreateReplay(song, 3, false);
+        var path = Path.Combine(_root.FullName, "attempt.replay");
+        File.WriteAllBytes(path, bytes);
+        var output = Path.Combine(_root.FullName, "release");
+        OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output);
+        using var original = Activate(output);
+        using var server = original.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Leaderboards:StandingsDatabase", Path.Combine(_root.FullName, "standings.sqlite"));
+            builder.UseSetting("Leaderboards:Provider:Capabilities:SupportsAccounts", "true");
+        });
+        var accounts = server.Services.GetRequiredService<AccountStore>();
+        var auth = server.Services.GetRequiredService<SubmissionAuthentication>();
+        var store = server.Services.GetRequiredService<StandingsStore>();
+        var password = Guid.NewGuid().ToString();
+        var alice = accounts.Register("Alice", password)!;
+        var bob = accounts.Register("Bob", password)!;
+        var key = Guid.NewGuid();
+        var assessment = Verify(server, path);
+        var ruleset = assessment.Validator.Ruleset;
+
+        var shortRoster = auth.Check(key, ruleset, bytes, Claims(alice, bob));
+        var incomplete = Assert.IsType<SubmissionIdentity>(shortRoster.Value);
+        Assert.Throws<ArgumentException>(() => store.Record(incomplete, assessment));
+        Assert.Null(store.Find(incomplete));
+
+        var initial = auth.Check(key, ruleset, bytes, Claims(alice, null, bob));
+        var identity = Assert.IsType<SubmissionIdentity>(initial.Value);
+        var receipt = store.Record(identity, assessment);
+        Assert.Equal(identity.Accounts, receipt.Standing!.Slots.Select(s => s.AccountId));
+
+        Assert.True(accounts.Logout(bob.Token));
+        Problem(auth.Check(key, ruleset, bytes, Claims(alice, null, bob)), 401, "session_expired");
+        var renewed = accounts.Login("Bob", password)!;
+        var retry = auth.Check(key, ruleset, bytes, Claims(alice, null, renewed));
+        Assert.Equal(receipt.SubmissionId, Assert.IsType<SubmissionDecision>(retry.Value).SubmissionId);
+        Problem(auth.Check(key, ruleset, bytes, Claims(alice, renewed, null)), 409, "idempotency_conflict");
+        Problem(auth.Check(key, ruleset, bytes, Claims(alice, null, null)), 409, "idempotency_conflict");
+        Problem(auth.Check(key, ruleset, [1], Claims(alice, null, renewed)), 409, "idempotency_conflict");
+        Assert.Single(store.ReadBoard(Board.From(assessment)).Entries);
     }
 
     [Fact]

@@ -15,13 +15,13 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
     }
 
     // Check after authentication but before applying today's version or catalog policy.
-    public SubmissionDecision? Find(AuthorizedSubmission request)
+    public SubmissionDecision? Find(SubmissionIdentity request)
     {
         using var db = database.Open();
         return Find(db, request);
     }
 
-    public SubmissionDecision Record(AuthorizedSubmission request, PerformanceAssessment assessment)
+    public SubmissionDecision Record(SubmissionIdentity request, PerformanceAssessment assessment)
     {
         using var db = database.Open();
         AppendIfNew(db, request, assessment);
@@ -32,7 +32,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
     }
 
     // Only adds unseen keys. Find checks whether a retry matches the original request.
-    internal static void AppendIfNew(SqliteConnection db, AuthorizedSubmission request, PerformanceAssessment assessment)
+    internal static void AppendIfNew(SqliteConnection db, SubmissionIdentity request, PerformanceAssessment assessment)
     {
         // An immediate transaction serializes conflicting submissions, never replay simulation.
         using var transaction = db.BeginTransaction(deferred: false);
@@ -48,7 +48,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         transaction.Commit();
     }
 
-    private static void Validate(AuthorizedSubmission request, PerformanceAssessment assessment)
+    private static void Validate(SubmissionIdentity request, PerformanceAssessment assessment)
     {
         if (assessment.CatalogManifestSha256 is null ||
             assessment.Validator.Ruleset != request.Ruleset ||
@@ -89,7 +89,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         ? $"{part.Mode}/{part.Instrument}/{part.Difficulty}/{part.VocalSelection}"
         : "band";
 
-    private static void Insert(SqliteCommand command, AuthorizedSubmission request, PerformanceAssessment assessment)
+    private static void Insert(SqliteCommand command, SubmissionIdentity request, PerformanceAssessment assessment)
     {
         var board = Board.From(assessment);
         var validator = assessment.Validator;
@@ -142,7 +142,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         }
     }
 
-    private static SubmissionDecision? Find(SqliteConnection db, AuthorizedSubmission request)
+    private static SubmissionDecision? Find(SqliteConnection db, SubmissionIdentity request)
     {
         using var command = db.CreateCommand();
         command.CommandText = """

@@ -120,6 +120,29 @@ internal sealed class AccountStore(LeaderboardDatabase database, TimeProvider cl
     public Account? Authenticate(string token) =>
         QuerySession(token, "SELECT id, display_name FROM accounts WHERE " + SessionOwner);
 
+    // Use the same database snapshot and expiry cutoff for the entire band.
+    public string?[] SessionOwners(string?[] tokens)
+    {
+        using var db = database.Open();
+        using var transaction = db.BeginTransaction(deferred: true);
+        using var command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT account_id FROM sessions WHERE " + ActiveSession;
+        command.Parameters.AddWithValue("$now", clock.GetUtcNow().ToUnixTimeSeconds());
+        var hash = command.Parameters.Add("$hash", SqliteType.Blob);
+        var owners = new string?[tokens.Length];
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            if (tokens[i] is { } token)
+            {
+                hash.Value = Digest(token);
+                owners[i] = (string?) command.ExecuteScalar();
+            }
+        }
+        transaction.Commit();
+        return owners;
+    }
+
     public Account? Update(string token, string displayName) =>
         QuerySession(token, "UPDATE accounts SET display_name = $name WHERE " + SessionOwner +
             " RETURNING id, display_name", displayName);

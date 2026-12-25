@@ -7,40 +7,43 @@ using YARL.Verification;
 
 namespace YARL.Standings;
 
-// The caller authenticates every linked account and confirms live completion and consent.
-// No session credentials or replay bytes belong in the submission history.
-internal sealed class AuthorizedSubmission
+// Stable across session renewals. The caller still needs live completion and consent before recording credit.
+internal sealed class SubmissionIdentity
 {
     public Guid Key { get; }
     public string Ruleset { get; }
     public string ReplaySha256 { get; }
     public ImmutableArray<string?> Accounts { get; }
 
-    public AuthorizedSubmission(Guid key, string ruleset, ReadOnlySpan<byte> replay, params ImmutableArray<string?> accounts)
+    public SubmissionIdentity(Guid key, string ruleset, ReadOnlySpan<byte> replay, params ImmutableArray<string?> accounts)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ruleset);
-        if (key == Guid.Empty || replay.IsEmpty || accounts.Length is < 1 or > 32)
+        if (key == Guid.Empty || replay.IsEmpty || !ValidRoster(accounts))
         {
-            throw new ArgumentException("A submission requires a key, a replay and 1–32 slots.");
-        }
-
-        var linked = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var account in accounts)
-        {
-            if (account != null && (string.IsNullOrWhiteSpace(account) || !linked.Add(account)))
-            {
-                throw new ArgumentException("Each linked account must have a distinct ID.");
-            }
-        }
-        if (linked.Count == 0)
-        {
-            throw new ArgumentException("At least one participant must be linked.");
+            throw new ArgumentException("A submission requires a key, a replay and a valid roster.");
         }
 
         Key = key;
         Ruleset = ruleset;
         ReplaySha256 = Convert.ToHexStringLower(SHA256.HashData(replay));
         Accounts = accounts;
+    }
+
+    internal static bool ValidRoster(IReadOnlyList<string?> accounts)
+    {
+        if (accounts.Count is < 1 or > 32)
+        {
+            return false;
+        }
+        var linked = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var account in accounts)
+        {
+            if (account != null && (string.IsNullOrWhiteSpace(account) || !linked.Add(account)))
+            {
+                return false;
+            }
+        }
+        return linked.Count > 0;
     }
 }
 

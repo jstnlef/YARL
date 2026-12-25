@@ -34,6 +34,7 @@ if (builder.Configuration["Leaderboards:StandingsDatabase"] is { Length: > 0 } d
     builder.Services.AddSingleton(new StandingsStore(store));
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<AccountStore>();
+    builder.Services.AddSingleton<SubmissionAuthentication>();
     AccountEndpoints.AddRateLimits(builder.Services);
 }
 
