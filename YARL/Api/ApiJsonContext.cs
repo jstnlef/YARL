@@ -7,6 +7,7 @@ namespace YARL.Api;
 [JsonSerializable(typeof(ApiEnvelope<SongStatusResponse>))]
 [JsonSerializable(typeof(ApiEnvelope<ReplayVerification>))]
 [JsonSerializable(typeof(HttpValidationProblemDetails))]
+[JsonSerializable(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails))]
 internal partial class ApiJsonContext : JsonSerializerContext
 {
 }

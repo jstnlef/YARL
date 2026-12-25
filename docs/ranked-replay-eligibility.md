@@ -8,9 +8,9 @@ Keep three questions separate.
 
 1. **Did the score reproduce?** A valid file can still carry a wrong score. Even a matching band total can hide points or shared bonuses assigned to the wrong players.
 2. **Does the supplied evidence satisfy the competition rules?** A disqualifying fact settles the question. Unchecked settings and missing evidence stay unresolved. A successful simulation of a modified performance is still useful for local analysis.
-3. **May the provider publish this performance for these people?** A pause-menu save just after the final sustain can resemble a completed song. A bot or departed player may be absent from the final roster. Account authentication establishes who submitted the file. It cannot establish who played.
+3. **May the provider publish this performance for these people?** A pause-menu save just after the final sustain can resemble a completed song. A bot or departed player may be absent from the final roster. Session checks establish access to the linked accounts. They cannot establish who played or prove consent at song start.
 
-Keep standard replays for the pilot to preserve the existing YARG and YARGSpy workflow. A [session recorder](ranked-session-recording.md) could explain more of an honest client's history, but a client can still make false claims. Before publishing, explicitly decide which claims the official service will accept from the game and which require stronger evidence. Keep analysis available independently.
+Use YARG's standard replay format for the pilot so players can keep their existing workflow. A [session recorder](ranked-session-recording.md) could explain more of an honest client's history, but a client can still make false claims. Before publishing, explicitly decide which claims the official service will accept from the game and which require stronger evidence. Keep analysis available independently.
 
 ## Comparability
 
@@ -47,8 +47,10 @@ Use the future person identity for links. A loadout change must not move a perso
 
 ## Band attribution
 
-Linked bands and guest bands compete together. Require at least one linked participant at start and authorization from every linked participant at upload. Hold the whole submission if someone needs to sign in again. All-guest attempts stay local.
+Linked bands and guest bands compete together. Require at least one linked participant at start. All-guest attempts stay local.
+
+For local multiplayer, the game manages every linked session on one machine. Use [one submission](provider-api.md#one-request-for-solo-and-band-play) for solo and band play. Authenticate every linked account with its current session at upload. Hold the whole submission if someone needs to sign in again. This keeps everyone on equal footing and avoids a separate request per person. The tradeoff is that the submission handler receives reusable session tokens. Revisit this choice before supporting participants on separate devices.
 
 Count every contribution. Only linked participants receive personal band history. A band performance earns no solo rank. Repeated parts permit distinct players on the same instrument, never multiple claims for one account.
 
-Alice and Bob with one guest remain the same competitor if they swap instruments or bring a different guest. Adding a guest or replacing a guest with a linked person creates a different competitor on the same board. Preserve the original roster on retries so the uploader cannot silently convert a linked person into a guest.
+Alice and Bob with one guest remain the same competitor if they swap instruments or bring a different guest. Adding a guest or replacing a guest with a linked person creates a different competitor on the same board. Preserve the original roster on retries, including which slots belonged to guests.

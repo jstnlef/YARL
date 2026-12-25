@@ -32,7 +32,7 @@ Treat capability settings as operator choices within the features available in t
 
 This is a destination check before sign-in. A positive answer cannot authorize a person, validate a performance or guarantee that the provider will still accept uploads when the request arrives. Private replay analysis must never enable the game's Submit action.
 
-Keep the YARGSpy-compatible upload shape at the HTTP edge. A request for analysis, a valid analysis reporting an ineligible performance, and an infrastructure failure need different client behavior. A chart missing from an official release merits operator attention. An unofficial song merits a local-only explanation. Retrying an identical malformed file helps neither. Settle a stable set of reasons and retry semantics before adding clients. Keep the website on the same read contract.
+Keep multipart parsing in the HTTP handler. A request for analysis, a valid analysis reporting an ineligible performance, and an infrastructure failure need different client behavior. A chart missing from an official release merits operator attention. An unknown hash merits a local-only explanation. Retrying an identical malformed file helps neither. Settle a stable set of reasons and retry semantics before adding clients. Keep the website on the same read contract.
 
 A custom provider is another destination the game can talk to. Its existence alone gives YARL no reason to load third-party implementations or to federate accounts. Keep the official policy local to this application.
 

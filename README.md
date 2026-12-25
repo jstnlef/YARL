@@ -4,6 +4,8 @@ YARL is the official leaderboard pilot for YARG. The first question was whether 
 
 ## Phase 1
 
+The [provider API contract](docs/provider-api.md) defines the shared game and website protocol. The [OpenAPI document](docs/provider-v1.yaml) includes proposed operations gated by capabilities. YARL currently serves discovery and song status publicly.
+
 Use the [version policy](docs/versioning.md) to decide which replays to accept and when standings can carry over. The [official pilot decisions](docs/ranked-replay-eligibility.md) cover scoring, offline play and guest attribution. The [glossary](GLOSSARY.md) distinguishes a gameplay slot from a person seeking credit. The [architecture review](docs/architecture-review.md) records earlier design proposals.
 
 ## Reproducing the evidence

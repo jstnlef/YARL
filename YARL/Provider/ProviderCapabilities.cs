@@ -2,11 +2,11 @@ namespace YARL.Provider;
 
 public sealed class ProviderCapabilities
 {
-    public bool SupportsOfficialSongs { get; set; } = true;
-
-    public bool SupportsCustomSongs { get; set; }
-
     public bool SupportsBand { get; set; } = true;
+
+    public bool SupportsLeaderboardRead { get; set; }
+
+    public bool SupportsAccounts { get; set; }
 
     public bool SupportsReplayUpload { get; set; }
 

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 using YARL.Verification;
 
 namespace YARL.Api;
@@ -13,17 +14,20 @@ internal static class SubmitReplayEndpoint
 
     private static async Task<IResult> Handle(HttpRequest request, ReplayVerifier verifier, CancellationToken token)
     {
-        if (request.HttpContext.Connection.RemoteIpAddress is { } ip && !System.Net.IPAddress.IsLoopback(ip))
+        if ((request.HttpContext.Connection.RemoteIpAddress is { } ip && !System.Net.IPAddress.IsLoopback(ip)) ||
+            request.Headers.ContainsKey("Origin"))
         {
-            return TypedResults.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Error(403, "local_analysis_only");
         }
-        if (request.Headers.ContainsKey("Origin"))
+        // Never mistake an authenticated request for credit for a local analysis.
+        if (request.Headers.ContainsKey("Authorization") || request.Headers.ContainsKey("Idempotency-Key"))
         {
-            return TypedResults.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Error(403, "replay_upload_disabled");
         }
-        if (!request.HasFormContentType)
+        if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var contentType) ||
+            !contentType.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
         {
-            return Error("multipart_required");
+            return ApiProblems.Error(415, "multipart_required");
         }
 
         IFormCollection form;
@@ -31,15 +35,23 @@ internal static class SubmitReplayEndpoint
         {
             form = await request.ReadFormAsync(token);
         }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return ApiProblems.Error(413, "replay_too_large");
+        }
         catch (InvalidDataException)
         {
-            return Error("invalid_form");
+            return ApiProblems.Invalid("replayFile", "invalid_form");
         }
         if (form.Files.Count != 1 || form.Files["replayFile"] is not { } file ||
-            file.Length is <= 0 or > MaxBytes || form.Keys.Any(key => key != "reqType") ||
+            file.Length == 0 || form.Keys.Any(key => key != "reqType") ||
             (form.ContainsKey("reqType") && form["reqType"] != "replayOnly"))
         {
-            return Error("replay_only_required");
+            return ApiProblems.Invalid("replayFile", "replay_only_required");
+        }
+        if (file.Length > MaxBytes)
+        {
+            return ApiProblems.Error(413, "replay_too_large");
         }
 
         var path = Path.GetTempFileName();
@@ -54,8 +66,8 @@ internal static class SubmitReplayEndpoint
             {
                 PerformanceAssessment assessment =>
                     TypedResults.Ok(ApiEnvelope<ReplayVerification>.Ok(ReplayVerification.From(assessment))),
-                RejectionReason reason => Error(Code(reason)),
-                VerificationFailure failure => Error(Code(failure))
+                RejectionReason reason => ApiProblems.Invalid("replayFile", Code(reason)),
+                VerificationFailure failure => Failure(failure)
             };
         }
         finally
@@ -69,21 +81,18 @@ internal static class SubmitReplayEndpoint
         RejectionReason.UnsupportedEngineVersion => "unsupported_engine_version",
         RejectionReason.UnsupportedReplayVersion => "unsupported_replay_version",
         RejectionReason.InvalidReplay => "invalid_replay",
-        RejectionReason.UnofficialSong => "unofficial_song",
+        RejectionReason.SongNotInCatalog => "not_in_official_catalog",
         RejectionReason.InvalidSpeed => "invalid_speed",
         RejectionReason.InvalidInputs => "invalid_inputs",
         RejectionReason.InvalidPause => "invalid_pause",
         _ => throw new ArgumentOutOfRangeException(nameof(value))
     };
 
-    private static string Code(VerificationFailure value) => value switch
+    private static IResult Failure(VerificationFailure value) => value switch
     {
-        VerificationFailure.ChartUnavailable => "chart_unavailable",
-        VerificationFailure.SimulationFailed => "simulation_failed",
-        VerificationFailure.IncompleteSimulation => "incomplete_simulation",
+        VerificationFailure.ChartUnavailable => ApiProblems.Error(503, "chart_unavailable", retryable: true),
+        VerificationFailure.SimulationFailed => ApiProblems.Error(500, "simulation_failed"),
+        VerificationFailure.IncompleteSimulation => ApiProblems.Error(500, "incomplete_simulation"),
         _ => throw new ArgumentOutOfRangeException(nameof(value))
     };
-
-    private static IResult Error(string code) =>
-        TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["replayFile"] = [code] });
 }

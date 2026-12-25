@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
@@ -84,12 +85,26 @@ def main(executable, recordings):
                     if provider["apiVersion"] != "v1" or not POLICY.items() <= provider.items():
                         raise RuntimeError(f"Unexpected provider version policy: {provider}")
                     capabilities = provider["capabilities"]
-                    if any(capabilities[key] for key in ("supportsReplayUpload", "supportsCustomSongs",
-                                                         "supportsAccountRegistration")):
+                    if capabilities != {
+                        "supportsBand": True,
+                        "supportsLeaderboardRead": False,
+                        "supportsAccounts": False,
+                        "supportsReplayUpload": False,
+                        "supportsAccountRegistration": False,
+                    }:
                         raise RuntimeError(f"Unexpected public capabilities: {capabilities}")
+                try:
+                    urllib.request.urlopen(f"{url}/songs/bad-hash/status", timeout=10)
+                except urllib.error.HTTPError as error:
+                    problem = json.load(error)
+                    if (error.code != 400 or problem["status"] != 400 or problem["retryable"]
+                            or problem["code"] != "invalid_song_hash"):
+                        raise RuntimeError(f"Unexpected provider problem: {problem}") from error
+                else:
+                    raise RuntimeError("Provider accepted an invalid song hash")
                 with urllib.request.urlopen(f"{url}/songs/{'0' * 40}/status", timeout=10) as response:
                     unknown = json.load(response)["data"]
-                    if (unknown["isOfficial"] or unknown["songEligible"] or unknown["submissionAllowed"]
+                    if (unknown["songEligible"] or unknown["submissionAllowed"]
                             or unknown["reasonCode"] != "not_in_official_catalog"):
                         raise RuntimeError(f"Unexpected unknown song status: {unknown}")
                 manifest = (release / "catalog.json").read_bytes()
@@ -102,7 +117,7 @@ def main(executable, recordings):
                         data = json.load(status)["data"]
                         if data["releaseTag"] != "unity-test-2":
                             raise RuntimeError("Wrong catalog release")
-                        if not (data["isOfficial"] and data["songEligible"] and not data["submissionAllowed"]
+                        if not (data["songEligible"] and not data["submissionAllowed"]
                                 and data["reasonCode"] == "replay_upload_disabled"):
                             raise RuntimeError(f"Unexpected ranked submission status: {data}")
                 failures = [case for case in CASES if not verify(url, recordings / case, manifest_sha256, song_hashes)]

@@ -18,26 +18,20 @@ internal static class GetSongStatusEndpoint
     {
         if (!SongHash.TryParse(songHash, out var parsedSongHash))
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["songHash"] = ["Song hash must be a 40-character SHA-1 hex string."]
-            });
+            return ApiProblems.Invalid("songHash", "invalid_song_hash", "Song hash must be a 40-character SHA-1 hex string.");
         }
 
         var song = catalog.Describe(parsedSongHash);
-        var capabilities = provider.Value.Capabilities;
         var reason = song switch
         {
             null => "not_in_official_catalog",
-            _ when !capabilities.SupportsOfficialSongs => "official_songs_unsupported",
-            _ when !capabilities.SupportsReplayUpload => "replay_upload_disabled",
+            _ when !provider.Value.Capabilities.SupportsReplayUpload => "replay_upload_disabled",
             _ => null
         };
 
         var status = new SongStatusResponse(
-            IsOfficial: song is not null,
             SourceFamily: song?.SourceFamily,
-            SongEligible: song is not null && capabilities.SupportsOfficialSongs,
+            SongEligible: song is not null,
             SubmissionAllowed: reason is null,
             ReasonCode: reason,
             ProfileId: song?.ProfileId,

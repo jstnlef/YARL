@@ -1,0 +1,95 @@
+# YARG provider API v1
+
+**Phase 1 contract for review.** The [OpenAPI document](provider-v1.yaml) defines the public wire format for YARG, the website and custom providers. YARL implements discovery and song status. Accounts, published standings and ranked credit are proposed operations. The [local verifier](replay-verification.md) uses the same upload path in development, accepts trusted files for analysis only and cannot issue a ranked decision.
+
+## Connect to a provider
+
+Treat the configured base URL, including any path prefix, as one destination. Append the paths below relative to that base. Use HTTPS outside loopback development. Keep credentials and queued attempts scoped to that destination. Never forward credentials or replays across origins on redirect. A custom provider's name, type and song metadata cannot give it the official provider's identity.
+
+1. Fetch `GET /provider/info` without credentials. Require a successful v1 envelope with the declared capabilities and one active ruleset, replay version and engine version. Ignore additional response fields. Missing required fields or another API major make the provider incompatible. A timeout leaves its status unknown.
+2. Fetch `GET /songs/{songHash}/status` with the 40-digit hexadecimal replay song checksum. Accept either case. An unknown song returns a successful status response. A malformed hash fails with `invalid_song_hash`.
+3. Enable each action only when its gates pass. Refresh discovery and song status before a first upload. If a provider changes while an attempt is queued, keep the attempt with its original destination.
+
+| Action | Required capabilities and checks |
+| --- | --- |
+| Inspect eligibility | Both mandatory endpoints work. No sign-in required. |
+| Browse solo standings | `supportsLeaderboardRead` and an available board. |
+| Browse bands | Also require `supportsBand`. |
+| Sign in or update a profile | `supportsAccounts`. Registration additionally needs `supportsAccountRegistration`. |
+| See my standings | Both read and account capabilities plus a valid session. |
+| Submit | Account and replay upload capabilities, matching [versions and ruleset](versioning.md), eligible song, `submissionAllowed`, and a valid session for each linked participant. Bands also require band support. |
+
+Use `songEligible` to check whether the hash appears in the provider's active catalog. YARL accepts only songs in the official catalog. An unknown hash returns `not_in_official_catalog` even when uploads are paused. A catalog song remains eligible during a pause, with `submissionAllowed: false` and `reasonCode: replay_upload_disabled`. When uploads are allowed the reason is null. The client must still check the attempt and account. A failed submission never removes a local score or replay.
+
+For example, the pilot understands bands and recognizes a catalog song, but has no published standings or public uploads. On that song the client can show “Official song” and keep local scores available. It should hide both online actions even when `supportsBand` and `songEligible` are true.
+
+## Browse standings
+
+The website uses the same public reads as the game. The following requests illustrate one solo board, the shared band board and the signed-in player's results.
+
+```http
+GET /leaderboards/song/0123456789abcdef0123456789abcdef01234567/solo?ruleset=official-default-v1&gameMode=FiveFretGuitar&instrument=FiveFretBass&difficulty=Expert
+GET /leaderboards/song/0123456789abcdef0123456789abcdef01234567/band?ruleset=official-default-v1
+GET /leaderboards/me/summary?ruleset=official-default-v1&songHash=0123456789abcdef0123456789abcdef01234567
+```
+
+Use case-sensitive YARG names for the gameplay mode, chart part and difficulty. For vocal modes include the effective `vocalSelection` even when there is a single microphone. A cooperative vocal part occupies one scoring slot. An unsupported combination returns `invalid_board`. An unknown song or unavailable ruleset returns `board_not_found`. A supported board without scores returns an empty page.
+
+The proposed official standings show one best result per competitor. Solo ranks use descending points. Band ranks compare the exact ratio of total points including shared bonuses to the positive all-Expert reference. Compute display percentages without a cap. Preserve repeated parts and mixed difficulties in the ordered slots. A band's identity is the set of linked accounts and guest count. A guest has a null account. A band result confers no solo credit.
+
+Equal results share competition rank (1, 1, 3). Keep an existing personal best on a tie. Break display ties by ordinal entry ID. A custom provider defines its own scoring rules and returns authoritative ranks in display order.
+
+Request 1–100 entries with `limit` (default 25). Repeat the original filters with the opaque `nextCursor` until it is null. Bind cursors to a stable ordering and snapshot, including the account for personal reads. A mismatched cursor returns `invalid_cursor`. On `cursor_expired`, discard the partial page sequence and restart. A personal summary contains the caller's solo and linked band standings, newest best first, then entry ID. Omit `songHash` for all songs under that ruleset.
+
+## Authenticate and submit
+
+Use `POST /user/login` or `POST /user/register` to obtain an expiring session token for one provider account. Send the bearer token in the `Authorization` header for profile reads, profile updates and personal standings.
+
+### One request for solo and band play
+
+Follow the [offline and guest decisions](ranked-replay-eligibility.md#offline-play-and-ownership). At song start, capture the destination, ruleset, consent and ordered account IDs, including guest positions. Queue only completed live attempts. Keep the original replay bytes and a single UUID for the submission.
+
+At upload, resolve the current session for each linked account at that destination. Send one multipart `POST /submissions` with the UUID in `Idempotency-Key`. Include `replayFile`, `ruleset` and one `application/json` part named `participants`. The optional `reqType` field accepts only `replayOnly`. The provider authenticates everyone through `participants`. Omit the `Authorization` header.
+
+Solo play sends a one-element array. For Alice, a guest and Bob in replay slot order, send the following array.
+
+```json
+[
+  { "accountId": "alice-id", "token": "<alice-session>" },
+  null,
+  { "accountId": "bob-id", "token": "<bob-session>" }
+]
+```
+
+The provider checks every token against its account and requires current consent. Require exactly one entry per replay slot, at least one linked account and no repeated account IDs. Guests may repeat. Derive the chart, lineup and score from the catalog and replay. Credit the whole performance or none of it.
+
+These tokens can be reused for other account actions. Keep them in the game's provider-specific session store. Exclude them from queued attempts, replay files, submission records, traces, logs and error responses. Disable request body logging for this route. Never forward a submission on redirect.
+
+### Decisions and retries
+
+If Bob's session expires, return HTTP 401 with `code: session_expired`. Identify the affected slot by its zero-based position in `errors`, for example `{"participants[2].token": ["session_expired"]}`. Hold the entire attempt until Bob signs in again. Retry with his new token in the same position. Never drop a linked participant, replace one with a guest or switch accounts. Stop on revoked consent.
+
+Authenticate every linked account on every retry before returning a stored decision. Use the provider and submission key to identify retries. Bind the decision to the exact replay bytes, ruleset and ordered account IDs including guest positions. Reject changes under the same key with `idempotency_conflict`. Renewed tokens, multipart boundaries and optional game version diagnostics do not change the identity of a submission.
+
+Return an identical retry's original decision before applying a newer version cutoff. Concurrent identical requests can receive `submission_in_progress`. A different key grants no right to reuse a recording. Official replay reuse and per-singer attribution still need a policy decision before public credit.
+
+A final HTTP 200 decision has `outcome` equal to `credited` or `rejected`. A credit returns whether the attempt set a new best and the competitor's standing at decision time. When `personalBest` is false, the standing describes the earlier best. For current rank, read the board again.
+
+Return an HTTP error when the provider cannot assess an attempt, for example when the replay is unreadable, a version is unsupported or a chart is unavailable. A completed assessment that fails competition rules returns `rejected` with stable reasons such as `score_mismatch`. Store that decision without creating a standing. Only `credited` confirms credit.
+
+## Handle failures
+
+Successful JSON uses `{"success": true, "data": ...}`. Application errors use HTTP failure status and `application/problem+json`. Branch on `code` and `retryable`. Optional field errors and titles are diagnostic. The private verifier uses the same error convention.
+
+| Status | Example codes | Client action |
+| --- | --- | --- |
+| 400 | `invalid_song_hash`, `invalid_board`, `invalid_cursor`, `invalid_form`, `replay_only_required`, `invalid_replay`, `unsupported_replay_version`, `unsupported_engine_version`, `not_in_official_catalog`, `invalid_speed`, `invalid_inputs`, `invalid_pause` | Correct the request or keep the attempt local. |
+| 401 | `invalid_credentials`, `session_expired` | Authenticate the original accounts again. |
+| 403 | `consent_revoked`, `invalid_claims`, `local_analysis_only`, `replay_upload_disabled` | Stop. Refresh availability before offering submission again. |
+| 404 | `board_not_found` | Show an unavailable board. |
+| 409 | `idempotency_conflict`, `ruleset_changed`, `cursor_expired`, `username_taken` | Resolve the conflict. Never silently change a queued attempt. |
+| 413 / 415 | `replay_too_large`, `multipart_required` | Respect the size limit and multipart format. |
+| 429 / 503 | `rate_limited`, `submission_in_progress`, `chart_unavailable`, `provider_unavailable` | Retry when marked retryable, respecting Retry-After. |
+| 500 | `simulation_failed`, `incomplete_simulation` | Report the failure. Automatic retries of the same simulation are disabled. |
+
+After a timeout or lost response, use bounded backoff and the same submission key. Never infer credit from a transport failure. Treat unknown application codes conservatively and preserve local play.

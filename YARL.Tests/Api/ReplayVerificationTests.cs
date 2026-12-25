@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -157,7 +158,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
     }
 
     [Theory]
-    [InlineData(32, "unofficial_song")]
+    [InlineData(32, "not_in_official_catalog")]
     [InlineData(33, "invalid_replay")]
     public async Task EnforcesPlayerLimitBeforeCatalogLookup(int players, string error)
     {
@@ -165,8 +166,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         using var server = Configure(TestApiFactory.UnknownSongHash);
         using var client = server.CreateClient();
         using var response = await Upload(client, bytes);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(error, await response.Content.ReadAsStringAsync(_token));
+        await AssertProblem(response, HttpStatusCode.BadRequest, error);
     }
 
     [Theory]
@@ -187,26 +187,89 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         using var server = Configure(TestApiFactory.UnknownSongHash);
         using var client = server.CreateClient();
         using var response = await Upload(client, bytes);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(error, await response.Content.ReadAsStringAsync(_token));
+        await AssertProblem(response, HttpStatusCode.BadRequest, error);
     }
 
     [Theory]
     [InlineData("invalid_replay")]
-    [InlineData("unofficial_song")]
-    [InlineData("chart_unavailable")]
+    [InlineData("not_in_official_catalog")]
     [InlineData("replay_only_required")]
     public async Task RejectsInvalidSubmissions(string error)
     {
         var song = CreateSong();
         var bytes = CreateReplay(song, 1, false);
-        if (error == "invalid_replay") bytes[^1] ^= 1;
-        if (error == "chart_unavailable") File.Delete(Path.Combine(_root.FullName, "notes.chart"));
-        using var server = Configure(error == "unofficial_song" ? TestApiFactory.UnknownSongHash : song.Hash.ToString());
+        if (error == "invalid_replay")
+        {
+            bytes[^1] ^= 1;
+        }
+
+        using var server = Configure(error == "not_in_official_catalog" ? TestApiFactory.UnknownSongHash : song.Hash.ToString());
         using var client = server.CreateClient();
         using var response = await Upload(client, bytes, error == "replay_only_required");
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(error, await response.Content.ReadAsStringAsync(_token));
+        await AssertProblem(response, HttpStatusCode.BadRequest, error);
+    }
+
+    [Fact]
+    public async Task KnownSongWithoutChartIsAProviderFailure()
+    {
+        var song = CreateSong();
+        var bytes = CreateReplay(song, 1, false);
+        File.Delete(Path.Combine(_root.FullName, "notes.chart"));
+        using var server = Configure(song.Hash.ToString());
+        using var client = server.CreateClient();
+        using var response = await Upload(client, bytes);
+        await AssertProblem(response, HttpStatusCode.ServiceUnavailable, "chart_unavailable", retryable: true);
+    }
+
+    [Theory]
+    [InlineData("Origin", "https://example.org", "local_analysis_only")]
+    [InlineData("Authorization", "Bearer test", "replay_upload_disabled")]
+    [InlineData("Idempotency-Key", "test", "replay_upload_disabled")]
+    public async Task LocalAnalysisRefusesBrowserAndRankedRequests(string header, string value, string code)
+    {
+        using var server = Configure(TestApiFactory.KnownSongHash);
+        using var client = server.CreateClient();
+        client.DefaultRequestHeaders.Add(header, value);
+        using var response = await Upload(client, [1]);
+        await AssertProblem(response, HttpStatusCode.Forbidden, code);
+    }
+
+    [Fact]
+    public async Task LocalAnalysisRejectsParticipantsEvenWithoutASubmissionKey()
+    {
+        using var server = Configure(TestApiFactory.KnownSongHash);
+        using var client = server.CreateClient();
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent([1]), "replayFile", "test.replay");
+        form.Add(JsonContent.Create(new[] { new { accountId = "alice", token = "test-session" } }), "participants");
+
+        using var response = await client.PostAsync("/submissions", form, _token);
+        await AssertProblem(response, HttpStatusCode.BadRequest, "replay_only_required");
+        Assert.DoesNotContain("test-session", await response.Content.ReadAsStringAsync(_token));
+    }
+
+    [Fact]
+    public async Task LocalAnalysisRequiresMultipartEvenForFormFields()
+    {
+        using var server = Configure(TestApiFactory.KnownSongHash);
+        using var client = server.CreateClient();
+        using var content = new FormUrlEncodedContent([new("reqType", "replayOnly")]);
+        using var response = await client.PostAsync("/submissions", content, _token);
+        await AssertProblem(response, HttpStatusCode.UnsupportedMediaType, "multipart_required");
+    }
+
+    private async Task AssertProblem(HttpResponseMessage response, HttpStatusCode status, string code, bool retryable = false)
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(_token);
+        Assert.Equal((int) status, problem.GetProperty("status").GetInt32());
+        Assert.Equal(code, problem.GetProperty("code").GetString());
+        Assert.Equal(retryable, problem.GetProperty("retryable").GetBoolean());
+        if (status == HttpStatusCode.BadRequest)
+        {
+            Assert.Equal(code, problem.GetProperty("errors").GetProperty("replayFile")[0].GetString());
+        }
     }
 
     [Theory]
@@ -292,8 +355,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         var provider = await client.GetFromJsonAsync<ApiEnvelope<ProviderInfoResponse>>("/provider/info", _token);
         Assert.False(provider!.Data.Capabilities.SupportsReplayUpload);
         var status = await client.GetFromJsonAsync<ApiEnvelope<SongStatusResponse>>($"/songs/{entry.SongHash}/status", _token);
-        Assert.True(status!.Data.IsOfficial);
-        Assert.True(status.Data.SongEligible);
+        Assert.True(status!.Data.SongEligible);
         Assert.False(status.Data.SubmissionAllowed);
         Assert.Equal("replay_upload_disabled", status.Data.ReasonCode);
         Assert.Equal("yarn", status.Data.SourceFamily);
@@ -317,7 +379,7 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
 
         File.AppendAllText(Path.Combine(output, entry.SongHash, "song.ini"), "hopo_frequency = 11");
         using var changed = await Upload(client, bytes);
-        Assert.Contains("chart_unavailable", await changed.Content.ReadAsStringAsync(_token));
+        await AssertProblem(changed, HttpStatusCode.ServiceUnavailable, "chart_unavailable", retryable: true);
     }
 
     [Fact]

@@ -10,7 +10,7 @@ internal enum RejectionReason
     UnsupportedEngineVersion,
     UnsupportedReplayVersion,
     InvalidReplay,
-    UnofficialSong,
+    SongNotInCatalog,
     InvalidSpeed,
     InvalidInputs,
     InvalidPause

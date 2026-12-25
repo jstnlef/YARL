@@ -41,7 +41,7 @@ internal sealed class ReplayVerifier(
 
         if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || catalog.Find(hash) is not { } entry)
         {
-            return RejectionReason.UnofficialSong;
+            return RejectionReason.SongNotInCatalog;
         }
         if (ValidateInput(info, data) is { } rejection)
         {

@@ -1,7 +1,6 @@
 namespace YARL.Api;
 
 public sealed record SongStatusResponse(
-    bool IsOfficial,
     string? SourceFamily,
     bool SongEligible,
     bool SubmissionAllowed,
