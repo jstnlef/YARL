@@ -12,6 +12,7 @@ import time
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
+POLICY = {"ruleset": "official-default-v1", "replayVersion": 22, "engineVersion": 10}
 CASES = ["solo", "band", "paused", "excessive-pauses", "calibrated-expired",
          "calibrated", "mixed-calibration", "mixed-expired", "instruments",
          "keys", "keys-miss", "pro-keys", "vocals", "harmonies", "harm2", "ensemble", "ensemble-expert"]
@@ -42,7 +43,8 @@ def verify(url, folder, manifest_sha256, song_hashes):
         normalized = reference is None and percent is None
     print(folder.name, "Unity", sum(map(sum, live)), "YARL", result["calculatedBandScore"],
           "bonus", result["bandBonusScore"], "reference", reference, result["replayEligibility"], flush=True)
-    if not (result["replayVersion"] == 22 and result["engineVersion"] == result["validatorEngineVersion"]
+    if not (POLICY.items() <= result.items() and result["engineVersion"] == result["validatorEngineVersion"]
+            and result.get("validatorBuild") and result.get("coreBuild")
             and result["scoreVerified"] and players == live
             and result["calculatedBandScore"] == total
             and result["bandBonusScore"] == sum(row[1] for row in live)
@@ -78,7 +80,10 @@ def main(executable, recordings):
                     raise RuntimeError(log.read_text())
                 url = match.group(1)
                 with urllib.request.urlopen(f"{url}/provider/info", timeout=10) as response:
-                    capabilities = json.load(response)["data"]["capabilities"]
+                    provider = json.load(response)["data"]
+                    if provider["apiVersion"] != "v1" or not POLICY.items() <= provider.items():
+                        raise RuntimeError(f"Unexpected provider version policy: {provider}")
+                    capabilities = provider["capabilities"]
                     if any(capabilities[key] for key in ("supportsReplayUpload", "supportsCustomSongs",
                                                          "supportsAccountRegistration")):
                         raise RuntimeError(f"Unexpected public capabilities: {capabilities}")

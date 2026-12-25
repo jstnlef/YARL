@@ -1,6 +1,6 @@
 # Working on YARL
 
-The current milestone is the review between Phase 0 and Phase 1. Treat [architecture suggestions](docs/architecture-review.md) as proposals. The [official pilot decisions](docs/ranked-replay-eligibility.md) take precedence over the original Discord proposal, the historical audit and the deferred recorder design.
+Treat [architecture suggestions](docs/architecture-review.md) as proposals. The [official pilot decisions](docs/ranked-replay-eligibility.md) and [version policy](docs/versioning.md) take precedence over the original Discord proposal, the historical audit and the deferred recorder design.
 
 - **Scoring changes** — Compare with the [Phase 0 evidence](docs/phase-0.md). Record the exact YARG.Core revision alongside YARL. Engine version alone missed meaningful scoring changes during the pilot. Check missing references separately from differences in totals.
 - **Replay compatibility** — Use fresh [Unity recordings](experiments/UnityValidation/README.md) against a native build from the same Core revision. A managed pass once hid a native MIDI loading problem. Older recordings are diagnostic material. Launch has no backfill.

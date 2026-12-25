@@ -2,9 +2,9 @@
 
 YARL is the official leaderboard pilot for YARG. The first question was whether a provider could reproduce a performance from an ordinary game replay and trusted chart data. [Phase 0 findings](docs/phase-0.md) cover the evidence, limits and outstanding official release rehearsal.
 
-## Before Phase 1
+## Phase 1
 
-Start with the [architecture review](docs/architecture-review.md) for proposed simplifications. Use the [official pilot decisions](docs/ranked-replay-eligibility.md) for scoring, offline play and guest attribution. The [glossary](GLOSSARY.md) distinguishes a gameplay slot from a person seeking credit.
+Use the [version policy](docs/versioning.md) to decide which replays to accept and when standings can carry over. The [official pilot decisions](docs/ranked-replay-eligibility.md) cover scoring, offline play and guest attribution. The [glossary](GLOSSARY.md) distinguishes a gameplay slot from a person seeking credit. The [architecture review](docs/architecture-review.md) records earlier design proposals.
 
 ## Reproducing the evidence
 

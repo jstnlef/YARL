@@ -8,6 +8,8 @@ public sealed record ReplayVerification(
     int ReplayVersion,
     int EngineVersion,
     int ValidatorEngineVersion,
+    string? ValidatorBuild,
+    string? CoreBuild,
     bool ScoreVerified,
     int ReplayHeaderScore,
     long CalculatedPlayerTotal,
@@ -27,14 +29,16 @@ public sealed record ReplayVerification(
     internal static ReplayVerification From(PerformanceAssessment assessment)
     {
         var eligibility = assessment.Eligibility;
+        var validator = assessment.Validator;
         return new(assessment.SongHash.Value, assessment.ReplayVersion, assessment.EngineVersion,
-            assessment.ValidatorEngineVersion, assessment.ScoreVerified, assessment.ReplayHeaderScore,
+            validator.EngineVersion, validator.Build, validator.CoreBuild,
+            assessment.ScoreVerified, assessment.ReplayHeaderScore,
             assessment.CalculatedPlayerTotal, assessment.BandBonusScore, assessment.CalculatedBandScore,
             assessment.ExpertReferenceScore, assessment.NormalizedBandPercent,
             assessment.Players.Select(p => new PlayerVerification(p.Slot, p.Instrument.ToString(),
                 p.GameMode.ToString(), p.Difficulty.ToString(), p.RecordedScore, p.CalculatedScore,
                 p.RecordedBandBonus, p.CalculatedBandBonus, p.StatsMatch)).ToArray(),
-            RankedEligibility.Ruleset, Code(assessment.ReplayEligibility.Status), Code(eligibility.Status),
+            validator.Ruleset, Code(assessment.ReplayEligibility.Status), Code(eligibility.Status),
             eligibility.Reasons.Select(Code).ToArray())
         {
             CatalogManifestSha256 = assessment.CatalogManifestSha256

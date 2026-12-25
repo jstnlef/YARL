@@ -36,7 +36,6 @@ internal sealed record EligibilityDecision(EligibilityStatus Status, Eligibility
 // Only evaluates claims observable in a standard replay. Account attribution is separate.
 internal sealed class RankedEligibility
 {
-    public const string Ruleset = "official-default-v1";
     private readonly HashSet<EligibilityReason> _violations = [];
     private readonly HashSet<EligibilityReason> _unknowns = [];
 

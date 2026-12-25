@@ -25,12 +25,27 @@ public class LeaderboardEndpointsTests(TestApiFactory factory) : IClassFixture<T
         Assert.True(payload.Success);
         Assert.Equal("Test Official Provider", payload.Data.DisplayName);
         Assert.Equal("official", payload.Data.ProviderType);
-        Assert.Equal("test-v1", payload.Data.ApiVersion);
+        Assert.Equal("v1", payload.Data.ApiVersion);
+        Assert.Equal("official-default-v1", payload.Data.Ruleset);
+        Assert.Equal(22, payload.Data.ReplayVersion);
+        Assert.Equal(10, payload.Data.EngineVersion);
         Assert.True(payload.Data.Capabilities.SupportsOfficialSongs);
         Assert.False(payload.Data.Capabilities.SupportsCustomSongs);
         Assert.True(payload.Data.Capabilities.SupportsBand);
         Assert.False(payload.Data.Capabilities.SupportsReplayUpload);
         Assert.False(payload.Data.Capabilities.SupportsAccountRegistration);
+    }
+
+    [Theory]
+    [InlineData("v2")]
+    [InlineData("")]
+    public void Startup_RejectsUnsupportedApiVersion(string version)
+    {
+        using var server = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting($"{ProviderMetadataOptions.SectionName}:ApiVersion", version));
+
+        var error = Assert.Throws<OptionsValidationException>(() => server.CreateClient());
+        Assert.Contains("ApiVersion", error.Message);
     }
 
     [Theory]

@@ -28,7 +28,7 @@ internal sealed record PerformanceAssessment(
     string? CatalogManifestSha256,
     int ReplayVersion,
     int EngineVersion,
-    int ValidatorEngineVersion,
+    ValidatorVersion Validator,
     bool ScoreVerified,
     int ReplayHeaderScore,
     long CalculatedPlayerTotal,

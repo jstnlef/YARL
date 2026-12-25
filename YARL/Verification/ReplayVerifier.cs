@@ -6,6 +6,7 @@ namespace YARL.Verification;
 
 internal sealed class ReplayVerifier(
     SongCatalog catalog,
+    ValidatorVersion validator,
     ILogger<ReplayVerifier> logger)
 {
     internal const int MaxReplayBytes = 32 * 1024 * 1024;
@@ -104,7 +105,7 @@ internal sealed class ReplayVerifier(
         }
 
         return new PerformanceAssessment(hash, entry.ManifestSha256, info.ReplayVersion,
-            info.EngineVersion, ReplayIO.ENGINE_VERSION, verified, info.BandScore, playerTotal, bandBonus,
+            info.EngineVersion, validator, verified, info.BandScore, playerTotal, bandBonus,
             reference, players, new EligibilityDecision(policy.Decision, [.. policy.Reasons]));
     }
 

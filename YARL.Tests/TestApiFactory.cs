@@ -32,7 +32,6 @@ public sealed class TestApiFactory : WebApplicationFactory<Program>
             {
                 options.DisplayName = "Test Official Provider";
                 options.ProviderType = "official";
-                options.ApiVersion = "test-v1";
             });
 
             services.PostConfigure<OfficialSongCatalogOptions>(options =>

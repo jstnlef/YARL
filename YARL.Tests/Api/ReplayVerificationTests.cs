@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -305,6 +306,14 @@ public sealed class ReplayVerificationTests(TestApiFactory factory)
         Assert.True(result.ScoreVerified);
         Assert.Equal(entry.SongHash, result.SongHash);
         Assert.Equal(ManifestDigest(output), result.CatalogManifestSha256);
+        Assert.Equal(provider.Data.Ruleset, result.Ruleset);
+        Assert.Equal(provider.Data.ReplayVersion, result.ReplayVersion);
+        Assert.Equal(provider.Data.EngineVersion, result.EngineVersion);
+        Assert.Equal(provider.Data.EngineVersion, result.ValidatorEngineVersion);
+        Assert.Equal(typeof(ReplayVerifier).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
+            result.ValidatorBuild);
+        Assert.Equal(typeof(ReplayIO).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
+            result.CoreBuild);
 
         File.AppendAllText(Path.Combine(output, entry.SongHash, "song.ini"), "hopo_frequency = 11");
         using var changed = await Upload(client, bytes);

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
 using YARL.Provider;
+using YARL.Verification;
 
 namespace YARL.Api;
 
@@ -10,13 +11,17 @@ internal static class GetProviderInfoEndpoint
         group.MapGet("/info", Handle)
             .WithName("GetProviderInfo");
 
-    private static Ok<ApiEnvelope<ProviderInfoResponse>> Handle(IOptions<ProviderMetadataOptions> options)
+    private static Ok<ApiEnvelope<ProviderInfoResponse>> Handle(
+        IOptions<ProviderMetadataOptions> options, ValidatorVersion validator)
     {
         var response = new ProviderInfoResponse(
             options.Value.DisplayName,
             options.Value.ProviderType,
             options.Value.ApiVersion,
-            options.Value.Capabilities);
+            options.Value.Capabilities,
+            validator.Ruleset,
+            validator.ReplayVersion,
+            validator.EngineVersion);
 
         return TypedResults.Ok(ApiEnvelope<ProviderInfoResponse>.Ok(response));
     }

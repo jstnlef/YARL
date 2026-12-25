@@ -19,6 +19,7 @@ builder.Services.AddProvider(builder.Configuration);
 builder.Services.AddOptions<OfficialSongCatalogOptions>()
     .Bind(builder.Configuration.GetSection(OfficialSongCatalogOptions.SectionName));
 builder.Services.AddSingleton<SongCatalog>();
+builder.Services.AddSingleton(ValidatorVersion.ForCurrentBuild());
 builder.Services.AddSingleton<ReplayVerifier>();
 
 var app = builder.Build();
