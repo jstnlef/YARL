@@ -1,14 +1,7 @@
 using YARG.Core;
 using YARG.Core.Chart;
 using YARG.Core.Engine;
-using YARG.Core.Engine.Drums;
-using YARG.Core.Engine.Drums.Engines;
-using YARG.Core.Engine.Guitar;
-using YARG.Core.Engine.Guitar.Engines;
-using YARG.Core.Engine.Keys;
-using YARG.Core.Engine.Keys.Engines;
 using YARG.Core.Engine.Vocals;
-using YARG.Core.Game;
 using YARG.Core.Replays.Analyzer;
 
 namespace YARL.Verification;
@@ -41,56 +34,25 @@ internal static class ExpertBandReference
             bot.CurrentDifficulty = Difficulty.Expert;
             bot.IsBot = true;
             bot.LeftyFlip = false;
+            bot.StarPowerActivationType = StarPowerActivationType.RightmostNote;
 
-            if (slot is VocalReplaySlot vocals)
+            var session = slot is VocalReplaySlot vocals ? ExpertSession(chart, vocals.Session) : null;
+            var parameters = RankedEligibility.DefaultParameters(bot, session);
+            if (parameters is null)
             {
-                var session = ExpertSession(chart, vocals.Session);
-                if (RankedEligibility.DefaultParameters(bot, session) is not VocalsEngineParameters parameters)
-                {
-                    return ReferenceFailure.UnsupportedMode;
-                }
-                var vocal = VocalEngineFactory.Create(chart, bot, session, parameters, VocalEngineConsumer.Analyzer);
-                manager.Register(vocal.Engine, vocal.RegistrationTrack, vocal.RegistrationIndex,
-                    chart, RockMeterPreset.Normal);
-                continue;
+                return ReferenceFailure.UnsupportedMode;
             }
 
-            var failure = ReferenceFailure.UnsupportedMode;
-            switch (slot, RankedEligibility.DefaultParameters(bot))
+            switch (ReplayEngineFactory.RegisterBot(manager, chart, slot, bot, parameters, session))
             {
-                case (InstrumentReplaySlot<DrumNote> drums, DrumsEngineParameters parameters)
-                    when ExpertPart(drums, out failure) is { } notes:
-                {
-                    notes.SetDrumActivationFlags(StarPowerActivationType.RightmostNote);
-                    manager.Register(new YargDrumsEngine(notes, chart.SyncTrack, parameters, true, slot.Mode == GameMode.EliteDrums),
-                        notes, chart, RockMeterPreset.Normal);
+                case BotRegistrationResult.Registered:
                     break;
-                }
-                case (InstrumentReplaySlot<ProKeysNote> keys, KeysEngineParameters parameters)
-                    when ExpertPart(keys, out failure) is { } notes:
-                {
-                    manager.Register(new YargProKeysEngine(notes, chart.SyncTrack, parameters, true),
-                        notes, chart, RockMeterPreset.Normal);
-                    break;
-                }
-                case (InstrumentReplaySlot<GuitarNote> guitar, GuitarEngineParameters parameters)
-                    when ExpertPart(guitar, out failure) is { } notes:
-                {
-                    GuitarEngine engine = slot.Mode == GameMode.SixFretGuitar
-                        ? new YargSixFretGuitarEngine(notes, chart.SyncTrack, parameters, true)
-                        : new YargFiveFretGuitarEngine(notes, chart.SyncTrack, parameters, true);
-                    manager.Register(engine, notes, chart, RockMeterPreset.Normal);
-                    break;
-                }
-                case (InstrumentReplaySlot<GuitarNote> keys, KeysEngineParameters parameters)
-                    when ExpertPart(keys, out failure) is { } notes:
-                {
-                    manager.Register(new YargFiveLaneKeysEngine(notes, chart.SyncTrack, parameters, true),
-                        notes, chart, RockMeterPreset.Normal);
-                    break;
-                }
+                case BotRegistrationResult.MissingDifficulty:
+                    return ReferenceFailure.MissingExpertDifficulty;
+                case BotRegistrationResult.EmptyPart:
+                    return ReferenceFailure.EmptyPart;
                 default:
-                    return failure;
+                    return ReferenceFailure.UnsupportedMode;
             }
         }
 
@@ -127,14 +89,6 @@ internal static class ExpertBandReference
             return ReferenceFailure.InvalidStats;
         }
         return stats.NotesMissed > 0 ? ReferenceFailure.BotMissed : null;
-    }
-
-    private static InstrumentDifficulty<T>? ExpertPart<T>(InstrumentReplaySlot<T> slot,
-        out ReferenceFailure failure) where T : Note<T>
-    {
-        var part = slot.GetPart(Difficulty.Expert, leftyFlip: false);
-        failure = part is null ? ReferenceFailure.MissingExpertDifficulty : ReferenceFailure.EmptyPart;
-        return part is { Notes.Count: > 0 } ? part.Clone() : null;
     }
 
     private static VocalSessionDefinition ExpertSession(SongChart chart, VocalSessionDefinition recorded)
