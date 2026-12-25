@@ -16,6 +16,12 @@ The [standings benchmark](experiments/Standings/README.md) covers the storage an
 
 Preserve submission history in order. A retry must show the standing the player earned at the time, even after a later personal best. Pagination relies on the same history. Before adding moderation or retention policies, decide how removals affect those earlier decisions and pages. Keep replay reuse policy separate from retry identity.
 
+### Account pilot
+
+Use a fresh SQLite file for each provider and synthetic credentials on loopback. Set `Leaderboards__StandingsDatabase` as above and `Leaderboards__Provider__Capabilities__SupportsAccounts=true` to enable sessions. Set `Leaderboards__Provider__Capabilities__SupportsAccountRegistration=true` to allow sign-ups. Closing registration leaves existing accounts and sessions usable. Both switches default to off.
+
+Use HTTPS for accounts. Plain HTTP is accepted only on loopback in Development. Keep account requests, responses and authorization headers out of logs. The database stores password hashes and session token digests. Protect the file, its WAL and backups accordingly. See the [account contract](docs/provider-api.md#authenticate-and-submit) for pilot limits. Enabling accounts does not enable ranked uploads.
+
 ## Reproducing the evidence
 
 Use the [Unity experiment](experiments/UnityValidation/README.md) for synthetic recordings or the [local verification guide](docs/replay-verification.md) for a trusted file. The [catalog guide](docs/official-catalog.md) describes the handoff from the release team. Keep private player recordings and song exports outside the repository.

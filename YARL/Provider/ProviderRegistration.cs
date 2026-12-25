@@ -14,12 +14,14 @@ internal static class ProviderRegistration
             .Validate(options => options.Capabilities is not null, "Provider capabilities are required.")
             .Validate(options => options.Capabilities?.SupportsLeaderboardRead != true,
                 "SupportsLeaderboardRead requires published standings.")
-            .Validate(options => options.Capabilities?.SupportsAccounts != true,
-                "SupportsAccounts requires provider account sessions.")
+            .Validate(options => options.Capabilities?.SupportsAccounts != true ||
+                                 !string.IsNullOrWhiteSpace(configuration["Leaderboards:StandingsDatabase"]),
+                "SupportsAccounts requires Leaderboards:StandingsDatabase.")
             .Validate(options => options.Capabilities?.SupportsReplayUpload != true,
                 "SupportsReplayUpload requires a public ranked submission endpoint. Private verification is analysis only.")
-            .Validate(options => options.Capabilities?.SupportsAccountRegistration != true,
-                "SupportsAccountRegistration cannot be enabled until account registration is available.")
+            .Validate(options => options.Capabilities?.SupportsAccountRegistration != true ||
+                                 options.Capabilities.SupportsAccounts,
+                "SupportsAccountRegistration requires SupportsAccounts.")
             .ValidateOnStart();
     }
 }

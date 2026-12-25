@@ -8,39 +8,22 @@ using YARL.Verification;
 
 namespace YARL.Standings;
 
-internal sealed class StandingsStore
+internal sealed class StandingsStore(LeaderboardDatabase database)
 {
-    private readonly string _connectionString;
-
-    public StandingsStore(string path)
+    public StandingsStore(string path) : this(new LeaderboardDatabase(path))
     {
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = Path.GetFullPath(path),
-            ForeignKeys = true,
-            Pooling = false
-        }.ToString();
-        using var db = Open();
-        StandingsSchema.Initialize(db);
-    }
-
-    private SqliteConnection Open()
-    {
-        var db = new SqliteConnection(_connectionString);
-        db.Open();
-        return db;
     }
 
     // Check after authentication but before applying today's version or catalog policy.
     public SubmissionDecision? Find(AuthorizedSubmission request)
     {
-        using var db = Open();
+        using var db = database.Open();
         return Find(db, request);
     }
 
     public SubmissionDecision Record(AuthorizedSubmission request, PerformanceAssessment assessment)
     {
-        using var db = Open();
+        using var db = database.Open();
         AppendIfNew(db, request, assessment);
 
         // History is append-only. The assigned ID fixes the original result even if a
@@ -210,7 +193,7 @@ internal sealed class StandingsStore
             throw new ArgumentException("Cursor does not match the board.", nameof(cursor));
         }
 
-        using var db = Open();
+        using var db = database.Open();
         using var command = db.CreateCommand();
         command.CommandText = "SELECT coalesce(max(id), 0) FROM submissions";
         var through = cursor?.ThroughId ?? (long) command.ExecuteScalar()!;

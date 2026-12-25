@@ -1,41 +1,8 @@
-using Microsoft.Data.Sqlite;
-
 namespace YARL.Standings;
 
 internal static class StandingsSchema
 {
-    private const int ApplicationId = 0x5941524C; // YARL
-
-    public static void Initialize(SqliteConnection db)
-    {
-        using var command = db.CreateCommand();
-        using var transaction = db.BeginTransaction();
-        command.Transaction = transaction;
-        command.CommandText = "PRAGMA application_id";
-        var application = (long) command.ExecuteScalar()!;
-        command.CommandText = "PRAGMA user_version";
-        var version = (long) command.ExecuteScalar()!;
-        if (application == 0 && version == 0)
-        {
-            command.CommandText = "SELECT 1 FROM sqlite_schema LIMIT 1";
-            if (command.ExecuteScalar() != null)
-            {
-                throw new InvalidOperationException("Standings require a dedicated SQLite database.");
-            }
-            command.CommandText = CreateTables;
-            command.ExecuteNonQuery();
-        }
-        else if (application != ApplicationId || version != 1)
-        {
-            throw new InvalidOperationException("Unrecognized standings database or unsupported schema version.");
-        }
-        transaction.Commit();
-        command.Transaction = null;
-        command.CommandText = "PRAGMA journal_mode = WAL";
-        command.ExecuteNonQuery();
-    }
-
-    private static readonly string CreateTables = $"""
+    internal const string CreateTables = """
         CREATE TABLE submissions (
             id INTEGER PRIMARY KEY,
             request_key TEXT NOT NULL UNIQUE,
@@ -72,10 +39,7 @@ internal static class StandingsSchema
             UNIQUE (submission_id, account_id)
         ) STRICT;
 
-        {CreateHistoryIndex}
-        PRAGMA application_id = {ApplicationId};
-        PRAGMA user_version = 1;
-        """;
+        """ + CreateHistoryIndex;
 
     // Include rejection so SQLite can cover the history query even with the partial predicate.
     internal const string CreateHistoryIndex = """

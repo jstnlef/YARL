@@ -1,6 +1,6 @@
 # YARG provider API v1
 
-**Phase 1 contract for review.** The [OpenAPI document](provider-v1.yaml) defines the public wire format for YARG, the website and custom providers. YARL implements discovery and song status. Accounts, published standings and ranked credit are proposed operations. The [local verifier](replay-verification.md) uses the same upload path in development, accepts trusted files for analysis only and cannot issue a ranked decision.
+**Phase 1 contract for review.** The [OpenAPI document](provider-v1.yaml) defines the public wire format for YARG, the website and custom providers. YARL implements discovery, song status and optional accounts. Published standings and ranked credit are proposed operations. The [local verifier](replay-verification.md) uses the same upload path in development, accepts trusted files for analysis only and cannot issue a ranked decision.
 
 ## Connect to a provider
 
@@ -43,7 +43,19 @@ Request 1–100 entries with `limit` (default 25). Repeat the original filters w
 
 ## Authenticate and submit
 
-Use `POST /user/login` or `POST /user/register` to obtain an expiring session token for one provider account. Send the bearer token in the `Authorization` header for profile reads, profile updates and personal standings.
+Send a UTF-8 JSON object with `username` and `password` to `POST /user/login` or, when offered, `POST /user/register`. Both return `token`, `expiresAt` and `account`. Use the provider and `account.accountId` together to identify a person across sessions. Display names can change and need not be unique.
+
+Send `Authorization: Bearer <token>` for personal standings and these account actions.
+
+- `POST /user/profile` returns the current account.
+- `PATCH /user/update` accepts a JSON object with `displayName` and returns the updated account. The login name stays the same.
+- `POST /user/logout` revokes only the supplied token and returns HTTP 204 with no body. Discard the token locally. A missing, invalid, expired or revoked token returns HTTP 401 with `session_expired`.
+
+### YARL pilot defaults
+
+Usernames accept 3–32 ASCII letters, digits, underscores or hyphens and compare without regard to case. Passwords accept 15–128 Unicode code points and preserve whitespace. Display names start as the username. Updates trim surrounding whitespace and accept 1–32 code points without control characters. Keep account requests within 4 KiB.
+
+Sessions expire 30 days after issue. Signing in again leaves other sessions intact. Registration and login share a limit of 10 requests per minute per client IP. These are pilot choices for YARL. Other providers can set their own limits.
 
 ### One request for solo and band play
 
@@ -83,12 +95,12 @@ Successful JSON uses `{"success": true, "data": ...}`. Application errors use HT
 
 | Status | Example codes | Client action |
 | --- | --- | --- |
-| 400 | `invalid_song_hash`, `invalid_board`, `invalid_cursor`, `invalid_form`, `replay_only_required`, `invalid_replay`, `unsupported_replay_version`, `unsupported_engine_version`, `not_in_official_catalog`, `invalid_speed`, `invalid_inputs`, `invalid_pause` | Correct the request or keep the attempt local. |
+| 400 | `invalid_json`, `invalid_username`, `invalid_password`, `invalid_display_name`, `invalid_song_hash`, `invalid_board`, `invalid_cursor`, `invalid_form`, `replay_only_required`, `invalid_replay`, `unsupported_replay_version`, `unsupported_engine_version`, `not_in_official_catalog`, `invalid_speed`, `invalid_inputs`, `invalid_pause` | Correct the request or keep the attempt local. |
 | 401 | `invalid_credentials`, `session_expired` | Authenticate the original accounts again. |
-| 403 | `consent_revoked`, `invalid_claims`, `local_analysis_only`, `replay_upload_disabled` | Stop. Refresh availability before offering submission again. |
+| 403 | `https_required`, `consent_revoked`, `invalid_claims`, `local_analysis_only`, `replay_upload_disabled` | Stop. Refresh availability before offering submission again. |
 | 404 | `board_not_found` | Show an unavailable board. |
 | 409 | `idempotency_conflict`, `ruleset_changed`, `cursor_expired`, `username_taken` | Resolve the conflict. Never silently change a queued attempt. |
-| 413 / 415 | `replay_too_large`, `multipart_required` | Respect the size limit and multipart format. |
+| 413 / 415 | `request_too_large`, `replay_too_large`, `multipart_required` | Respect the size limit and multipart format. |
 | 429 / 503 | `rate_limited`, `submission_in_progress`, `chart_unavailable`, `provider_unavailable` | Retry when marked retryable, respecting Retry-After. |
 | 500 | `simulation_failed`, `incomplete_simulation` | Report the failure. Automatic retries of the same simulation are disabled. |
 

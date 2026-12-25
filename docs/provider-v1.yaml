@@ -6,7 +6,7 @@ info:
     Proposed public v1 contract, relative to a configured provider base URL.
     Only discovery and song status are unconditional. See provider-api.md for
     capability gates, authentication, ranking and retry semantics. The YARL
-    pilot implements the two unconditional routes. Private analysis is excluded.
+    pilot also offers opt-in accounts. Private analysis is excluded.
 paths:
   /provider/info:
     get:
@@ -106,6 +106,16 @@ paths:
       requestBody: { $ref: '#/components/requestBodies/Credentials' }
       responses:
         '200': { $ref: '#/components/responses/Session' }
+        default: { $ref: '#/components/responses/Error' }
+  /user/logout:
+    post:
+      operationId: logout
+      description: Revoke only the supplied session. Other sessions for this account remain active.
+      x-requires: [supportsAccounts]
+      security: [{ bearer: [] }]
+      responses:
+        '204':
+          description: Session revoked. No response body.
         default: { $ref: '#/components/responses/Error' }
   /user/profile:
     post:
