@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="YARL.Tests/WorkerStub/WorkerStub.csproj" />
   <Project Path="YARL.Tests/YARL.Tests.csproj" />
   <Project Path="YARL/YARL.csproj" />
 </Solution>

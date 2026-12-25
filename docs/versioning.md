@@ -11,7 +11,7 @@ The pilot accepts **one replay format and engine version pair at a time**. Start
 | HTTP contract | Keep additive fields in API v1. Reserve a new API major for a change that would break an existing client. Clients can still browse when their replay version is unsupported. |
 | Replay format or engine version | Review the pair together before deployment. A serialization change alone can leave standings intact. A reader that understands an old file does not establish that its score is comparable. |
 | Validator or Core build | Record both builds for each assessment. Keep the ruleset for changes that preserve eligibility, points and references. Review scoring changes even when the engine number stays fixed. |
-| Scoring or competition rules | Start a new ruleset when a change makes performances incomparable. Examples include a new multiplier, a materially different Expert bot strategy or a newly permitted scoring modifier. Preserve the previous board and its original results. |
+| Scoring or competition rules | Start a new ruleset when a change makes performances incomparable. Examples include a new multiplier, a materially different Expert bot strategy or a newly permitted scoring modifier. Preserve the previous board and its original results. A new ruleset does not reopen a replay that already has a final decision. |
 | Catalog release | Keep the exact manifest and song hash used for verification. Review affected parts individually. An unrelated release edit leaves other standings alone. |
 | BTrack encoding or interpretation | Compare both releases with the same Core build. Regenerate both sets of fingerprints after an encoding change. A new fingerprint alone cannot justify resetting a board. |
 

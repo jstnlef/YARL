@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using YARG.Core;
 using YARG.Core.Chart;
@@ -78,7 +77,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
             throw new ArgumentException("A rejected submission requires a reason.");
         }
         if (policy.Status == EligibilityStatus.Eligible &&
-            (!assessment.ScoreVerified || policy.Reasons.Length != 0 || assessment.CalculatedBandScore < 0 ||
+            (!assessment.ScoreVerified || policy.Reasons.Length != 0 || !assessment.ScoreInRange ||
              (assessment.Players.Length > 1 ? assessment.ExpertReferenceScore is not > 0 : assessment.ExpertReferenceScore != null)))
         {
             throw new ArgumentException("A credited submission requires verified points and a valid reference.");
@@ -95,13 +94,14 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         var validator = assessment.Validator;
         // Sorting ignores assignments while retaining every guest. JSON preserves opaque IDs.
         var competitor = JsonSerializer.Serialize(request.Accounts.Order(StringComparer.Ordinal).ToArray(),
-            StandingsJsonContext.Default.StringArray);
+            DatabaseJsonContext.Default.StringArray);
         var reasons = assessment.ReplayEligibility.Reasons;
         command.CommandText = """
             INSERT INTO submissions (request_key, replay_sha256, song_hash, ruleset, division, competitor,
                 score, reference, rejection, manifest_sha256, replay_version, engine_version, validator_build, core_build)
             VALUES ($key, $digest, $song, $ruleset, $division, $competitor, $score, $reference, $rejection,
                 $manifest, $replay, $engine, $validator, $core)
+            ON CONFLICT(replay_sha256) DO NOTHING
             RETURNING id
             """;
         var parameters = command.Parameters;
@@ -113,13 +113,16 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         parameters.AddWithValue("$score", assessment.CalculatedBandScore);
         parameters.AddWithValue("$reference", (object?) assessment.ExpertReferenceScore ?? DBNull.Value);
         parameters.AddWithValue("$rejection", reasons.Length == 0 ? DBNull.Value :
-            JsonSerializer.Serialize(reasons, StandingsJsonContext.Default.EligibilityReasonArray));
+            JsonSerializer.Serialize(reasons, DatabaseJsonContext.Default.EligibilityReasonArray));
         parameters.AddWithValue("$manifest", assessment.CatalogManifestSha256);
         parameters.AddWithValue("$replay", assessment.ReplayVersion);
         parameters.AddWithValue("$engine", assessment.EngineVersion);
         parameters.AddWithValue("$validator", (object?) validator.Build ?? DBNull.Value);
         parameters.AddWithValue("$core", (object?) validator.CoreBuild ?? DBNull.Value);
-        var id = (long) command.ExecuteScalar()!;
+        if (command.ExecuteScalar() is not long id)
+        {
+            throw new ReplayReuseException();
+        }
 
         command.CommandText = """
             INSERT INTO submission_slots (submission_id, slot, account_id, mode, instrument, difficulty,
@@ -153,6 +156,17 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         using var row = command.ExecuteReader();
         if (!row.Read())
         {
+            // Avoid repeating simulation. The unique constraint also covers concurrent first uploads.
+            row.Close();
+            command.CommandText = """
+                SELECT 1 FROM submissions
+                WHERE replay_sha256 = $digest AND request_key <> $key
+                """;
+            command.Parameters.AddWithValue("$digest", request.ReplaySha256);
+            if (command.ExecuteScalar() != null)
+            {
+                throw new ReplayReuseException();
+            }
             return null;
         }
 
@@ -174,7 +188,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         var board = new Board(song, request.Ruleset, slots.Length == 1 ? slots[0].Part : null);
         if (rejection != null)
         {
-            return new(id, board, null, JsonSerializer.Deserialize(rejection, StandingsJsonContext.Default.EligibilityReasonArray)!);
+            return new(id, board, null, JsonSerializer.Deserialize(rejection, DatabaseJsonContext.Default.EligibilityReasonArray)!);
         }
 
         var (best, rank) = Ranking.ForCompetitor(History(db, board, id), competitor);
@@ -182,27 +196,110 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         return new(id, board, new Standing(best.Id, board, rank, best.Score, best.Reference, bestSlots), []);
     }
 
-    public BoardPage ReadBoard(Board board, int limit = 25, BoardCursor? cursor = null)
+    private static (long Through, int Offset) Snapshot<T>(SqliteConnection db, T filter, int limit,
+        PageCursor<T>? cursor) where T : struct
     {
         if (limit is < 1 or > 100)
         {
             throw new ArgumentOutOfRangeException(nameof(limit));
         }
-        if (cursor != null && (cursor.Board != board || cursor.Offset < 0))
+        if (cursor != null)
         {
-            throw new ArgumentException("Cursor does not match the board.", nameof(cursor));
+            if (!cursor.Filter.Equals(filter) || cursor.Offset < 0 || cursor.ThroughId < 0)
+            {
+                throw new ArgumentException("Cursor does not match the query.", nameof(cursor));
+            }
+            return (cursor.ThroughId, cursor.Offset);
         }
-
-        using var db = database.Open();
         using var command = db.CreateCommand();
         command.CommandText = "SELECT coalesce(max(id), 0) FROM submissions";
-        var through = cursor?.ThroughId ?? (long) command.ExecuteScalar()!;
-        var offset = cursor?.Offset ?? 0;
+        return ((long) command.ExecuteScalar()!, 0);
+    }
+
+    public StandingsPage<Board> ReadBoard(Board board, int limit = 25, PageCursor<Board>? cursor = null)
+    {
+        using var db = database.Open();
+        var (through, offset) = Snapshot(db, board, limit, cursor);
         var page = Ranking.Rank(History(db, board, through)).Skip(offset).Take(limit + 1).ToArray();
         var slots = ReadSlots(db, page.Take(limit).Select(x => x.Result.Id).ToArray());
         var entries = page.Take(limit).Select(x => new Standing(x.Result.Id, board, x.Rank, x.Result.Score,
             x.Result.Reference, slots[x.Result.Id])).ToArray();
-        return new(entries, page.Length > limit ? new BoardCursor(board, through, offset + limit) : null);
+        return new(entries, page.Length > limit ? new(board, through, offset + limit) : null);
+    }
+
+    public StandingsPage<PersonalBoards> ReadSummary(PersonalBoards filter, int limit = 25,
+        PageCursor<PersonalBoards>? cursor = null, Func<SongHash, bool>? available = null)
+    {
+        using var db = database.Open();
+        var (through, offset) = Snapshot(db, filter, limit, cursor);
+        var bests = new Dictionary<(Board Board, string Competitor), Result>();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT s.id, s.song_hash, s.competitor, s.score, s.reference,
+                   p.mode, p.instrument, p.difficulty, p.vocal_selection
+            FROM submission_slots p JOIN submissions s ON s.id = p.submission_id
+            WHERE p.account_id = $account AND p.submission_id <= $through
+              AND s.ruleset = $ruleset AND s.rejection IS NULL
+            """;
+        command.Parameters.AddWithValue("$account", filter.AccountId);
+        command.Parameters.AddWithValue("$through", through);
+        command.Parameters.AddWithValue("$ruleset", filter.Ruleset);
+        if (filter.Song is { } song)
+        {
+            command.CommandText += " AND s.song_hash = $song";
+            command.Parameters.AddWithValue("$song", song.Value);
+        }
+        if (!filter.IncludeBands)
+        {
+            command.CommandText += " AND s.division <> 'band'";
+        }
+        using (var rows = command.ExecuteReader())
+        {
+            while (rows.Read())
+            {
+                var result = new Result(rows.GetInt64(0), rows.GetString(2), rows.GetInt64(3),
+                    rows.IsDBNull(4) ? null : rows.GetInt64(4));
+                var board = new Board(new SongHash(rows.GetString(1)), filter.Ruleset,
+                    result.Reference == null ? ReadPart(rows, 5) : null);
+                var key = (board, result.Competitor);
+                if (!bests.TryGetValue(key, out var previous) || Ranking.Compare(result, previous) < 0)
+                {
+                    bests[key] = result;
+                }
+            }
+        }
+
+        // A player may belong to several bands on the same board. Rank that board once per page.
+        var page = bests.Where(x => available == null || available(x.Key.Board.Song))
+            .OrderByDescending(x => x.Value.Id).Skip(offset).Take(limit + 1).ToArray();
+        var selected = page.Take(limit).ToArray();
+        var slots = ReadSlots(db, selected.Select(x => x.Value.Id).ToArray());
+        var ranks = new Dictionary<long, int>();
+        foreach (var group in selected.GroupBy(x => x.Key.Board))
+        {
+            var history = History(db, group.Key, through);
+            if (group.Count() == 1)
+            {
+                var entry = group.First();
+                ranks[entry.Value.Id] = Ranking.ForCompetitor(history, entry.Key.Competitor).Rank;
+                continue;
+            }
+            var needed = group.Select(x => x.Value.Id).ToHashSet();
+            foreach (var (result, rank) in Ranking.Rank(history))
+            {
+                if (needed.Remove(result.Id))
+                {
+                    ranks[result.Id] = rank;
+                    if (needed.Count == 0)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        var entries = selected.Select(x => new Standing(x.Value.Id, x.Key.Board, ranks[x.Value.Id],
+            x.Value.Score, x.Value.Reference, slots[x.Value.Id])).ToArray();
+        return new(entries, page.Length > limit ? new(filter, through, offset + limit) : null);
     }
 
     internal const string HistorySql = """
@@ -227,15 +324,24 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         }
     }
 
+    private static Part ReadPart(SqliteDataReader row, int start) =>
+        new((GameMode) row.GetInt32(start), (Instrument) row.GetInt32(start + 1),
+            (Difficulty) row.GetInt32(start + 2),
+            row.IsDBNull(start + 3) ? null : (VocalChartSelection) row.GetInt32(start + 3));
+
     private static Dictionary<long, StandingSlot[]> ReadSlots(SqliteConnection db, long[] ids)
     {
+        if (ids.Length == 0)
+        {
+            return [];
+        }
         using var command = db.CreateCommand();
         command.CommandText = """
             SELECT submission_id, account_id, mode, instrument, difficulty, vocal_selection, score, band_bonus
             FROM submission_slots WHERE submission_id IN (SELECT value FROM json_each($ids))
             ORDER BY submission_id, slot
             """;
-        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids, StandingsJsonContext.Default.Int64Array));
+        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids, DatabaseJsonContext.Default.Int64Array));
         using var rows = command.ExecuteReader();
         var slots = new Dictionary<long, List<StandingSlot>>();
         while (rows.Read())
@@ -245,16 +351,9 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
             {
                 slots.Add(id, group = []);
             }
-            var part = new Part((GameMode) rows.GetInt32(2), (Instrument) rows.GetInt32(3),
-                (Difficulty) rows.GetInt32(4), rows.IsDBNull(5) ? null : (VocalChartSelection) rows.GetInt32(5));
+            var part = ReadPart(rows, 2);
             group.Add(new(rows.IsDBNull(1) ? null : rows.GetString(1), part, rows.GetInt32(6), rows.GetInt32(7)));
         }
         return slots.ToDictionary(x => x.Key, x => x.Value.ToArray());
     }
 }
-
-[JsonSourceGenerationOptions(UseStringEnumConverter = true)]
-[JsonSerializable(typeof(string[]))]
-[JsonSerializable(typeof(long[]))]
-[JsonSerializable(typeof(EligibilityReason[]))]
-internal partial class StandingsJsonContext : JsonSerializerContext;

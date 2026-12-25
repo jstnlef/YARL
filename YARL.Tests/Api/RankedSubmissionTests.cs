@@ -175,6 +175,8 @@ public sealed partial class ReplayVerificationTests
         using var other = updated.CreateClient();
         var retry = await Receipt(await Submit(other, key, bytes, Claims(alice)), outcome);
         Assert.True(JsonElement.DeepEquals(data, retry));
+        await AssertProblem(await Submit(other, Guid.NewGuid(), bytes, Claims(alice), "next"),
+            HttpStatusCode.Conflict, "replay_already_submitted");
         await AssertProblem(await Submit(other, Guid.NewGuid(), [1], Claims(alice)), HttpStatusCode.Conflict, "ruleset_changed");
     }
 

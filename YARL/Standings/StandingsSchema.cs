@@ -6,7 +6,7 @@ internal static class StandingsSchema
         CREATE TABLE submissions (
             id INTEGER PRIMARY KEY,
             request_key TEXT NOT NULL UNIQUE,
-            replay_sha256 TEXT NOT NULL,
+            replay_sha256 TEXT NOT NULL UNIQUE,
             submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             song_hash TEXT NOT NULL,
             ruleset TEXT NOT NULL,
@@ -38,6 +38,9 @@ internal static class StandingsSchema
             PRIMARY KEY (submission_id, slot),
             UNIQUE (submission_id, account_id)
         ) STRICT;
+
+        CREATE INDEX account_history ON submission_slots(account_id, submission_id)
+            WHERE account_id IS NOT NULL;
 
         """ + CreateHistoryIndex;
 

@@ -49,7 +49,7 @@ internal static class Ranking
         }
     }
 
-    private static int Compare(Result left, Result right)
+    internal static int Compare(Result left, Result right)
     {
         var score = right.CompareScore(left);
         return score != 0 ? score : left.Id.CompareTo(right.Id);

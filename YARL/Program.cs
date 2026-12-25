@@ -8,6 +8,20 @@ using YARL.Provider;
 using YARL.Standings;
 using YARL.Verification;
 
+if (args is ["verify-ranked", var path, var count])
+{
+    try
+    {
+        VerificationWorker.Run(path, int.Parse(count, System.Globalization.CultureInfo.InvariantCulture));
+    }
+    catch (OutOfMemoryException)
+    {
+        // Avoid allocating a response or logging in an exhausted worker.
+        Environment.ExitCode = VerificationWorker.HeapLimitExitCode;
+    }
+    return;
+}
+
 if (args is ["catalog", ..])
 {
     CatalogCommands.Run(args);
@@ -35,8 +49,10 @@ if (builder.Configuration["Leaderboards:StandingsDatabase"] is { Length: > 0 } d
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<AccountStore>();
     builder.Services.AddSingleton<SubmissionAuthentication>();
+    builder.Services.AddSingleton<VerificationWorker>();
     builder.Services.AddSingleton<RankedSubmission>();
-    AccountEndpoints.AddRateLimits(builder.Services);
+    builder.Services.AddSingleton<LeaderboardEndpoints>();
+    builder.Services.AddRateLimiter(ApiRateLimits.Configure);
 }
 
 var app = builder.Build();
@@ -52,6 +68,11 @@ if (capabilities.SupportsAccounts)
     _ = app.Services.GetRequiredService<AccountStore>();
     app.UseRateLimiter();
     AccountEndpoints.Map(app, capabilities.SupportsAccountRegistration);
+}
+
+if (capabilities.SupportsLeaderboardRead)
+{
+    app.Services.GetRequiredService<LeaderboardEndpoints>().Map(app.MapGroup("/leaderboards"));
 }
 
 if (app.Environment.IsDevelopment())

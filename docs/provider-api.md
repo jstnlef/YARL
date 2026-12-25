@@ -1,6 +1,6 @@
 # YARG provider API v1
 
-**Phase 1 contract for review.** The [OpenAPI document](provider-v1.yaml) defines the public wire format for YARG, the website and custom providers. YARL implements discovery, song status and optional accounts. The [loopback pilot](../README.md#ranked-submission-pilot) can issue ranked decisions for trusted test performances. Public uploads and leaderboard reads remain disabled. The [local verifier](replay-verification.md) uses the same upload path in development, accepts trusted files for analysis only and cannot issue a ranked decision.
+**Phase 1 contract for review.** The [OpenAPI document](provider-v1.yaml) defines the public wire format for YARG, the website and custom providers. YARL implements discovery, song status, optional accounts and opt-in standings reads. The [loopback pilot](../README.md#ranked-submission-pilot) can issue ranked decisions for trusted test performances. Public uploads remain disabled. The [local verifier](replay-verification.md) uses the same upload path in development, accepts trusted files for analysis only and cannot issue a ranked decision.
 
 ## Connect to a provider
 
@@ -39,7 +39,7 @@ The proposed official standings show one best result per competitor. Solo ranks 
 
 Equal results share competition rank (1, 1, 3). Keep an existing personal best on a tie. Break display ties by ordinal entry ID. A custom provider defines its own scoring rules and returns authoritative ranks in display order.
 
-Request 1–100 entries with `limit` (default 25). Repeat the original filters with the opaque `nextCursor` until it is null. Bind cursors to a stable ordering and snapshot, including the account for personal reads. A mismatched cursor returns `invalid_cursor`. On `cursor_expired`, discard the partial page sequence and restart. A personal summary contains the caller's solo and linked band standings, newest best first, then entry ID. Omit `songHash` for all songs under that ruleset.
+Request 1–100 entries with `limit` (default 25). Repeat the original filters with the opaque `nextCursor` until it is null. YARL keeps the same submission snapshot across pages. Display names may change. Each cursor lasts 15 minutes and is bound to its filters and, for personal reads, the signed-in account. A server restart or different query invalidates it. On `invalid_cursor` or `cursor_expired`, discard the partial sequence and restart. A personal summary contains the caller's solo and linked band standings, newest best first, then entry ID. Omit `songHash` for all songs under that ruleset.
 
 ## Authenticate and submit
 
@@ -85,11 +85,13 @@ If Bob's session expires, return HTTP 401 with `code: session_expired`. Identify
 
 Authenticate every linked account on every retry before returning a stored decision. Use the provider and submission key to identify retries. Bind the decision to the exact replay bytes, ruleset and ordered account IDs including guest positions. Reject changes under the same key with `idempotency_conflict`. Renewed tokens, multipart boundaries and optional game version diagnostics do not change the identity of a submission.
 
-Return an identical retry's original decision before applying a newer version cutoff. Concurrent identical requests can receive `submission_in_progress`. A different key grants no right to reuse a recording. Official replay reuse and per-singer attribution still need a policy decision before public credit.
+Return an identical retry's original decision before applying a newer version cutoff. Concurrent identical requests can receive `submission_in_progress`. In YARL the first final decision reserves the exact replay bytes across all accounts and rulesets. Another key returns HTTP 409 `replay_already_submitted` even if the first decision was a rejection. A failed verification without a decision leaves the key and bytes available for retry. This check cannot detect two different files describing the same performance.
 
 A final HTTP 200 decision has `outcome` equal to `credited` or `rejected`. A credit returns whether the attempt set a new best and the competitor's standing at decision time. When `personalBest` is false, the standing describes the earlier best. Rank, points and slot ownership stay fixed on retry. Display names reflect the current profiles. For current rank, read the board again.
 
 Failures before a final decision leave the submission key unused. A stale ruleset returns `ruleset_changed`. A roster length that disagrees with the decoded replay returns `invalid_claims` before simulation. An unresolved assessment, such as a missing Expert chart for a band, returns `eligibility_unresolved`. An internal failure computing that reference returns `reference_failed`. A completed assessment that fails competition rules returns `rejected` with stable reasons such as `score_or_stats_mismatch`. Store that decision without creating a standing. Only `credited` confirms credit.
+
+YARL returns `verification_limit` when the deadline or working set watchdog stops a worker, or when the worker reports managed heap exhaustion. An abrupt exit without a known cause returns `verification_failed`. Both leave the attempt undecided. If the upload limit is full, YARL returns `rate_limited` before reading the body. If both workers are occupied, it returns `provider_unavailable` for requests that need simulation. An authenticated retry of an existing decision needs no worker.
 
 ## Handle failures
 
@@ -101,10 +103,10 @@ Successful JSON uses `{"success": true, "data": ...}`. Application errors use HT
 | 401 | `invalid_credentials`, `session_expired` | Authenticate the original accounts again. |
 | 403 | `https_required`, `consent_revoked`, `invalid_claims`, `local_analysis_only`, `local_pilot_only`, `replay_upload_disabled` | Stop. Refresh availability before offering submission again. |
 | 404 | `board_not_found` | Show an unavailable board. |
-| 409 | `idempotency_conflict`, `ruleset_changed`, `cursor_expired`, `username_taken` | Resolve the conflict. Never silently change a queued attempt. |
+| 409 | `idempotency_conflict`, `replay_already_submitted`, `ruleset_changed`, `cursor_expired`, `username_taken` | Resolve the conflict. Never silently change a queued attempt. |
 | 413 / 415 | `request_too_large`, `replay_too_large`, `multipart_required` | Respect the size limit and multipart format. |
-| 422 | `eligibility_unresolved` | Keep the attempt local. The provider could not establish eligibility. |
+| 422 | `eligibility_unresolved`, `score_out_of_range`, `verification_limit` | Keep the attempt local. No ranked decision was recorded. |
 | 429 / 503 | `rate_limited`, `submission_in_progress`, `chart_unavailable`, `provider_unavailable` | Retry when marked retryable, respecting Retry-After. |
-| 500 | `simulation_failed`, `incomplete_simulation`, `reference_failed` | Report the failure. Automatic retries of the same simulation are disabled. |
+| 500 | `verification_failed`, `simulation_failed`, `incomplete_simulation`, `reference_failed` | Report the failure. Automatic retries of the same simulation are disabled. |
 
 After a timeout or lost response, use bounded backoff and the same submission key. Never infer credit from a transport failure. Treat unknown application codes conservatively and preserve local play.

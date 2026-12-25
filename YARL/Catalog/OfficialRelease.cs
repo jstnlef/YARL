@@ -19,7 +19,7 @@ internal sealed record OfficialRelease(int SchemaVersion, Guid ProfileId, Guid R
 {
     private static readonly string[] Charts = ["notes.mid", "notes.midi", "notes.chart"];
 
-    private static string Digest(string path)
+    internal static string Digest(string path)
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexStringLower(SHA256.HashData(stream));
@@ -125,26 +125,35 @@ internal sealed record OfficialRelease(int SchemaVersion, Guid ProfileId, Guid R
             if (!expected.Remove(new SongIdentity(chart.Artist, chart.Title)))
                 throw new InvalidDataException($"Unexpected song: {chart.Artist} - {chart.Title}.");
             var folder = Path.Combine(root, hash.Value);
-            SongChart Load()
-            {
-                if (Digest(Path.Combine(folder, chart.FileName)) != chart.ChartSha256 ||
-                    Digest(Path.Combine(folder, "song.ini")) != chart.IniSha256)
-                    throw new InvalidDataException($"Chart or metadata changed for {hash}.");
-                var song = SongEntry.LoadChartOnly(folder);
-                if (!string.Equals(song.Hash.ToString(), hash.Value, StringComparison.OrdinalIgnoreCase)
-                    || song.Artist.Original != chart.Artist || song.Name.Original != chart.Title)
-                    throw new InvalidDataException($"Catalog mismatch for {hash}.");
-                return song.LoadChart() ?? throw new InvalidDataException($"Cannot load chart {hash}.");
-            }
-
-            _ = Load();
+            var source = new ReleaseChart(folder, chart, manifestSha256);
+            _ = source.Load();
             var metadata = new SongMetadata(hash, chart.Title, release.SourceFamily)
             {
                 ProfileId = release.ProfileId, ReleaseId = release.ReleaseId, ReleaseTag = release.Tag,
                 Artist = chart.Artist
             };
-            entries.Add(new CatalogEntry(metadata, Load, manifestSha256));
+            entries.Add(new CatalogEntry(metadata, source.Load, source));
         }
         return (release.ProfileId, entries);
+    }
+}
+
+// Carries the chart and INI digests pinned at activation into the isolated verifier.
+internal sealed record ReleaseChart(string Folder, CatalogChart Chart, string ManifestSha256)
+{
+    public SongChart Load()
+    {
+        if (OfficialRelease.Digest(Path.Combine(Folder, Chart.FileName)) != Chart.ChartSha256 ||
+            OfficialRelease.Digest(Path.Combine(Folder, "song.ini")) != Chart.IniSha256)
+        {
+            throw new InvalidDataException($"Chart or metadata changed for {Chart.SongHash}.");
+        }
+        var song = SongEntry.LoadChartOnly(Folder);
+        if (!string.Equals(song.Hash.ToString(), Chart.SongHash, StringComparison.OrdinalIgnoreCase)
+            || song.Artist.Original != Chart.Artist || song.Name.Original != Chart.Title)
+        {
+            throw new InvalidDataException($"Catalog mismatch for {Chart.SongHash}.");
+        }
+        return song.LoadChart() ?? throw new InvalidDataException($"Cannot load chart {Chart.SongHash}.");
     }
 }

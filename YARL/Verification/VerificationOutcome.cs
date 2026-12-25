@@ -23,7 +23,10 @@ internal enum VerificationFailure
     ChartUnavailable,
     SimulationFailed,
     IncompleteSimulation,
-    ReferenceFailed
+    ReferenceFailed,
+    WorkerBusy,
+    WorkerFailed,
+    WorkerLimit
 }
 
 internal sealed record PerformanceAssessment(
@@ -41,6 +44,10 @@ internal sealed record PerformanceAssessment(
     EligibilityDecision ReplayEligibility)
 {
     public long CalculatedBandScore => CalculatedPlayerTotal + BandBonusScore;
+    // Current gameplay totals and replay headers are signed 32-bit scores.
+    public bool ScoreInRange => CalculatedPlayerTotal is >= 0 and <= int.MaxValue &&
+        CalculatedBandScore is >= 0 and <= int.MaxValue &&
+        Players.All(p => p.CalculatedScore >= 0 && p.CalculatedBandBonus >= 0);
     public long? ExpertReferenceScore => Reference switch
     {
         ExpertScore score => score.Value,

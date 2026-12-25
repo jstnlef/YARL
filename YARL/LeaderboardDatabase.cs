@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using YARL.Verification;
 using Microsoft.Data.Sqlite;
 using YARL.Accounts;
 using YARL.Standings;
@@ -63,3 +65,9 @@ internal sealed class LeaderboardDatabase
         command.ExecuteNonQuery();
     }
 }
+
+[JsonSourceGenerationOptions(UseStringEnumConverter = true)]
+[JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(long[]))]
+[JsonSerializable(typeof(EligibilityReason[]))]
+internal partial class DatabaseJsonContext : JsonSerializerContext;

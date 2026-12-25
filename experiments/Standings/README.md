@@ -9,6 +9,7 @@ From this directory, publish for the platform being measured. Keep the native SQ
 ```sh
 dotnet publish -c Release -r osx-arm64 -p:PublishAot=true -o bin/native
 bin/native/YARL.StandingsBenchmarks > /tmp/standings.csv
+bin/native/YARL.StandingsBenchmarks --reads > /tmp/standings-reads.csv
 bin/native/YARL.StandingsBenchmarks --compare-index > /tmp/standings-index.csv
 bin/native/YARL.StandingsBenchmarks --compare-writes > /tmp/standings-writes.csv
 ```
@@ -21,6 +22,23 @@ The baseline and read comparison report elapsed milliseconds and mean managed by
 - The ranking control uses the seeded rows already loaded in memory. It computes personal bests and sorts them to get the first result. It excludes slot loading and gives a sense of how much time the comparison and ordering logic can explain.
 
 The default run uses YARL’s covering index. Both comparison modes create the narrower baseline index only in temporary databases and check SQLite’s query plan for each index.
+
+## Personal standings
+
+`--reads` measures the first page on 100 songs with 1,000 credited attempts and 100 competitors per song. The same account has ten attempts on every song. The harness checks the number of personal bests and verifies a filtered rank against the public board. Account name lookup and response construction are outside the measurement.
+
+YARL Phase 1 read implementation on top of `dccf399`, YARG.Core `442015c7`, .NET 11.0.1 Native AOT with server GC, SQLite 3.53.4, Apple M4 Pro. Times in milliseconds for 100 samples.
+
+| Fixture | Read | Median | p95 |
+| --- | --- | ---: | ---: |
+| Solo | Song board | 0.73 | 1.10 |
+| Solo | Personal, one song | 0.88 | 1.19 |
+| Solo | Personal, all songs | 10.30 | 10.85 |
+| Band | Song board | 0.78 | 1.07 |
+| Band | Personal, one song | 0.90 | 1.13 |
+| Band | Personal, all songs | 11.80 | 12.73 |
+
+A full personal page in this fixture needs ranks from 25 boards. These numbers leave room to test real traffic before considering stored rank summaries.
 
 ## Pilot baseline (narrow index)
 

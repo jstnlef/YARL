@@ -5,16 +5,18 @@ namespace YARL.Standings;
 internal enum SubmissionError
 {
     IdempotencyConflict,
+    ReplayAlreadySubmitted,
+    ScoreOutOfRange,
     RulesetChanged,
     EligibilityUnresolved
 }
 
 internal union SubmissionOutcome(SubmissionDecision, SubmissionError, RejectionReason, VerificationFailure);
 
-internal sealed class RankedSubmission(StandingsStore standings, ReplayVerifier verifier, ValidatorVersion validator)
+internal sealed class RankedSubmission(StandingsStore standings, VerificationWorker verifier, ValidatorVersion validator)
 {
     // Only the trusted pilot calls this. Live completion and consent cannot be inferred from a replay.
-    public SubmissionOutcome Evaluate(SubmissionIdentity request, string path)
+    public async Task<SubmissionOutcome> Evaluate(SubmissionIdentity request, string path, CancellationToken token)
     {
         try
         {
@@ -28,12 +30,18 @@ internal sealed class RankedSubmission(StandingsStore standings, ReplayVerifier 
                 return SubmissionError.RulesetChanged;
             }
 
-            return verifier.Verify(path, request.Accounts.Length) switch
+            var outcome = await verifier.Verify(path, request.Accounts.Length, token);
+            token.ThrowIfCancellationRequested();
+            return outcome switch
             {
                 RejectionReason reason => reason,
                 VerificationFailure failure => failure,
                 PerformanceAssessment assessment => Decide(request, assessment)
             };
+        }
+        catch (ReplayReuseException)
+        {
+            return SubmissionError.ReplayAlreadySubmitted;
         }
         catch (SubmissionConflictException)
         {
@@ -47,6 +55,10 @@ internal sealed class RankedSubmission(StandingsStore standings, ReplayVerifier 
         if (assessment.CatalogManifestSha256 == null)
         {
             return RejectionReason.SongNotInCatalog;
+        }
+        if (!assessment.ScoreInRange)
+        {
+            return SubmissionError.ScoreOutOfRange;
         }
         if (assessment.ReplayEligibility.Status == EligibilityStatus.Indeterminate)
         {

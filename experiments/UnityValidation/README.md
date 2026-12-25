@@ -36,3 +36,11 @@ The second chart uses gameplay markers for five-lane Keys, Pro Keys and unpitche
 The Unity tests assert that the decoded v22 frames retain each player’s signed input calibration, then run ReplayAnalyzer directly on those frames at 30, 60, 120 and 144 FPS. No values are patched after loading. The HTTP check always uses the original Unity file. A passing Unity suite alone does not establish server parity.
 
 In the mixed-calibration guitar cases the last note is at 3 seconds and both players activate Star Power at 2.99 seconds of input time. One has 25 ms input calibration, the other has zero. The calibrated player's last input is stored at 2.975 seconds. Without the per-player offset, replay analysis places it before the other player's activation. The extended cases let Star Power expire to separate timing statistics at song end from points awarded at the last note.
+
+## Phase 1 loopback rehearsal
+
+A separate ranked run used the 17 existing Unity files with the Phase 1 changes on YARL `dccf399`, Core `442015c74c5466b0180a2f95242df494f90a9961` and .NET 11.0.1 Native AOT on macOS arm64. The analysis driver above reproduced every total. For the ranked run, a synthetic account claimed the first slot and the other slots were guests. Sixteen attempts earned credit. The excessive-pause case received a final rejection. All nine personal bests agreed with the song boards and song-filtered personal summaries. Retrying each request with reordered multipart fields returned its original decision.
+
+A worker that exited before replying left the API responsive and the database empty. Retrying with the same key after restoring the worker earned credit. Switching from the two-song release to a one-song release excluded the removed song. Restoring the original directory restored its manifest digest. The retained band case scored 600 including 200 shared points against a 700-point reference throughout.
+
+These checks used trusted synthetic performances. They do not establish consent, song completion or the provenance of an official release. The [first official rehearsal](../../docs/official-catalog.md#first-official-rehearsal) still needs the release team's matching profile and chart export.

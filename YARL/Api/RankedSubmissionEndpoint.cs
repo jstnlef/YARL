@@ -14,6 +14,7 @@ internal static class RankedSubmissionEndpoint
 {
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapPost("/submissions", Handle)
+            .RequireRateLimiting(ApiRateLimits.Ranked)
             .WithMetadata(new RequestSizeLimitAttribute(ReplayVerifier.MaxReplayBytes + 65536));
 
     private static async Task<IResult> Handle(HttpRequest request, SubmissionAuthentication authentication,
@@ -45,7 +46,7 @@ internal static class RankedSubmissionEndpoint
             return upload switch
             {
                 IResult error => error,
-                SubmissionIdentity identity => Respond(submissions.Evaluate(identity, path), accounts)
+                SubmissionIdentity identity => Respond(await submissions.Evaluate(identity, path, token), accounts)
             };
         }
         finally
@@ -59,6 +60,8 @@ internal static class RankedSubmissionEndpoint
         SubmissionDecision decision => TypedResults.Ok(
             ApiEnvelope<SubmissionResponse>.Ok(SubmissionResponse.From(decision, accounts))),
         SubmissionError.IdempotencyConflict => ApiProblems.Error(409, "idempotency_conflict"),
+        SubmissionError.ReplayAlreadySubmitted => ApiProblems.Error(409, "replay_already_submitted"),
+        SubmissionError.ScoreOutOfRange => ApiProblems.Error(422, "score_out_of_range"),
         SubmissionError.RulesetChanged => ApiProblems.Error(409, "ruleset_changed"),
         SubmissionError.EligibilityUnresolved => ApiProblems.Error(422, "eligibility_unresolved"),
         SubmissionError => throw new ArgumentOutOfRangeException(nameof(outcome)),

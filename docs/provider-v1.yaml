@@ -6,8 +6,8 @@ info:
     Proposed public v1 contract, relative to a configured provider base URL.
     Only discovery and song status are unconditional. See provider-api.md for
     capability gates, authentication, ranking and retry semantics. The YARL
-    pilot offers opt-in accounts and loopback ranked submissions for trusted
-    tests. Private analysis is excluded.
+    pilot offers opt-in accounts, standings reads and loopback ranked
+    submissions for trusted tests. Private analysis is excluded.
 paths:
   /provider/info:
     get:
@@ -152,7 +152,9 @@ paths:
         Validate the whole roster before credit or retrieval of an earlier decision.
         Retries keep the same key, ordered account IDs and guest slots, ruleset and
         replay bytes. Session tokens may change and must never be logged or stored
-        with the submission.
+        with the submission. In YARL, a credited or rejected decision binds the
+        replay bytes to one key across all rulesets. Reusing the bytes with
+        another key returns 409 replay_already_submitted.
       x-requires: [supportsAccounts, supportsReplayUpload]
       parameters:
         - name: Idempotency-Key
@@ -218,6 +220,7 @@ components:
     Cursor:
       in: query
       name: cursor
+      description: Repeat the filters and account from the previous page. Restart pagination after expiration or invalidation.
       schema: { $ref: '#/components/schemas/Name' }
   requestBodies:
     Credentials:

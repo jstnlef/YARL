@@ -13,6 +13,39 @@ const int samples = 100;
 using var sqlite = new SqliteConnection();
 Console.Error.WriteLine($"{RuntimeInformation.FrameworkDescription}, {RuntimeInformation.ProcessArchitecture}, " +
     $"AOT={!RuntimeFeature.IsDynamicCodeSupported}, server GC={GCSettings.IsServerGC}, SQLite {sqlite.ServerVersion}");
+if (args is ["--reads"])
+{
+    Console.WriteLine("board,attempts,competitors,boards,operation,n,p50_ms,p95_ms,mean_alloc_bytes");
+    foreach (var band in new[] { false, true })
+    {
+        var temp = Directory.CreateTempSubdirectory("yarl-reads-");
+        try
+        {
+            var path = Path.Combine(temp.FullName, "pilot.sqlite");
+            var store = new StandingsStore(path);
+            var board = Board.From(Assessment(band));
+            var filter = new PersonalBoards(Account(0), board.Ruleset, null, true);
+            var single = filter with { Song = board.Song };
+            var label = $"{(band ? "band" : "solo")},1000,100,100";
+            Seed(path, board, 1000, 100, 100);
+            if (store.ReadSummary(filter, 100).Entries.Length != 100 ||
+                store.ReadSummary(single).Entries.Single().Rank !=
+                store.ReadBoard(board, 100).Entries.Single(e => e.Slots[0].AccountId == Account(0)).Rank)
+            {
+                throw new InvalidDataException("Summary did not match public standings.");
+            }
+            Measure(label, "first", _ => store.ReadBoard(board));
+            Measure(label, "summary-song", _ => store.ReadSummary(single));
+            Measure(label, "summary-all", _ => store.ReadSummary(filter));
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+    return;
+}
+
 if (args is ["--compare-writes"])
 {
     Console.WriteLine("board,attempts,boards,index,operation,n,median_us,p95_us,p99_us,mean_us,wal_frames,db_bytes");
@@ -38,7 +71,7 @@ var compareIndex = args switch
 {
     [] => false,
     ["--compare-index"] => true,
-    _ => throw new ArgumentException("Choose --compare-index or --compare-writes")
+    _ => throw new ArgumentException("Choose --reads, --compare-index or --compare-writes")
 };
 Console.WriteLine("board,attempts,competitors,boards,operation,n,p50_ms,p95_ms,mean_alloc_bytes");
 foreach (var (attempts, competitors, boards) in new[]

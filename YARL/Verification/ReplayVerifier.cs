@@ -26,7 +26,10 @@ internal sealed class ReplayVerifier(
         }
     };
 
-    public VerificationOutcome Verify(string path, int? expectedPlayers = null)
+    public VerificationOutcome Verify(string path) => Verify(path, null, catalog.Find, validator, logger);
+
+    internal static VerificationOutcome Verify(string path, int? expectedPlayers,
+        Func<SongHash, CatalogEntry?> find, ValidatorVersion validator, ILogger logger)
     {
         var (status, info, data) = ReplayIO.TryDeserialize(path, ReadOptions);
         if (status != ReplayReadResult.Valid)
@@ -44,7 +47,7 @@ internal sealed class ReplayVerifier(
             return RejectionReason.RosterMismatch;
         }
 
-        if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || catalog.Find(hash) is not { } entry)
+        if (!SongHash.TryParse(info.SongChecksum.ToString(), out var hash) || find(hash) is not { } entry)
         {
             return RejectionReason.SongNotInCatalog;
         }

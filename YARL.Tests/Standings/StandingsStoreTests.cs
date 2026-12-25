@@ -28,7 +28,7 @@ public sealed class StandingsStoreTests : IDisposable
     public void Dispose() => _root.Delete(true);
 
     private static SubmissionIdentity Request(params string?[] accounts) =>
-        new(Guid.NewGuid(), Validator.Ruleset, SHA256.HashData([1, 2, 3]), [.. accounts]);
+        new(Guid.NewGuid(), Validator.Ruleset, SHA256.HashData(Guid.NewGuid().ToByteArray()), [.. accounts]);
 
     private static PerformanceAssessment Assessment(int score, long? reference = null, int count = 1,
         int bonus = 0, Part? first = null)
@@ -154,9 +154,9 @@ public sealed class StandingsStoreTests : IDisposable
         SubmissionIdentity[] changes =
         [
             new(request.Key, request.Ruleset, SHA256.HashData([1, 2]), request.Accounts),
-            new(request.Key, "other", SHA256.HashData([1, 2, 3]), request.Accounts),
-            new(request.Key, request.Ruleset, SHA256.HashData([1, 2, 3]), "B", null, "A"),
-            new(request.Key, request.Ruleset, SHA256.HashData([1, 2, 3]), "A", null, null)
+            new(request.Key, "other", Convert.FromHexString(request.ReplaySha256), request.Accounts),
+            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), "B", null, "A"),
+            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), "A", null, null)
         ];
         foreach (var changed in changes)
         {
@@ -199,6 +199,60 @@ public sealed class StandingsStoreTests : IDisposable
             Task.Run(() => (i % 2 == 0 ? _store : other).Record(request, Assessment(100)),
                 TestContext.Current.CancellationToken)));
         Assert.Single(results.Select(d => d.SubmissionId).Distinct());
+    }
+
+    [Fact]
+    public async Task ConcurrentDifferentKeysCannotClaimTheSameReplay()
+    {
+        var digest = SHA256.HashData([4, 5, 6]);
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(i => Task.Run(() =>
+        {
+            var identity = new SubmissionIdentity(Guid.NewGuid(), Validator.Ruleset, digest, $"player{i}");
+            try
+            {
+                _store.Record(identity, Assessment(100));
+                return true;
+            }
+            catch (ReplayReuseException)
+            {
+                return false;
+            }
+        }, TestContext.Current.CancellationToken)));
+        Assert.Single(results, r => r);
+        Assert.Single(_store.ReadBoard(Solo).Entries);
+    }
+
+    [Fact]
+    public void PersonalSummaryRanksEachRosterOnItsBoardAndPreservesMembershipOnRetry()
+    {
+        var filter = new PersonalBoards("A", Validator.Ruleset, null, true);
+        _store.Record(Request("A"), Assessment(100));
+        _store.Record(Request("A", null), Assessment(150, 200, 2));
+        _store.Record(Request("B", "A"), Assessment(100, 200, 2));
+        _store.Record(Request("A", "B"), Assessment(90, 200, 2));
+        _store.Record(Request("C", null), Assessment(200, 200, 2));
+        _store.Record(Request("B"), Assessment(200));
+
+        var page = _store.ReadSummary(filter, 1);
+        Assert.Equal(3, Assert.Single(page.Entries).Rank);
+        _store.Record(Request("A"), Assessment(300));
+        var more = _store.ReadSummary(filter, 10, page.Next);
+        Assert.Equal([150L, 100L], more.Entries.Select(entry => entry.Score));
+        Assert.Equal([2, 2], more.Entries.Select(entry => entry.Rank));
+        Assert.Equal(300, Assert.Single(_store.ReadSummary(filter with { IncludeBands = false }).Entries).Score);
+        Assert.Empty(_store.ReadSummary(filter with { Song = new(TestApiFactory.UnknownSongHash) }).Entries);
+        Assert.Empty(_store.ReadSummary(filter, available: _ => false).Entries);
+        Assert.Throws<ArgumentException>(() => _store.ReadSummary(filter with { AccountId = "B" }, 10, page.Next));
+    }
+
+    [Fact]
+    public void RejectsBandTotalsOutsideTheCurrentGamesSignedScoreRange()
+    {
+        var high = Assessment(int.MaxValue, 100, 2, 1);
+        Assert.False(high.ScoreInRange);
+        Assert.Throws<ArgumentException>(() => _store.Record(Request("A", "B"), high));
+        Assert.True(Assessment(int.MaxValue, 100, 2).ScoreInRange);
+        Assert.False((high with { CalculatedPlayerTotal = 2_273_140_500L }).ScoreInRange);
     }
 
     [Fact]

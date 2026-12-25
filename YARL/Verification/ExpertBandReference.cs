@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using YARG.Core;
 using YARG.Core.Chart;
 using YARG.Core.Engine;
@@ -7,6 +9,7 @@ using YARG.Core.Replays.Analyzer;
 
 namespace YARL.Verification;
 
+[JsonConverter(typeof(ReferenceConverter))]
 internal union ExpertReference(ExpertScore, ReferenceFailure, NotApplicable);
 internal readonly record struct ExpertScore(long Value);
 internal readonly record struct NotApplicable;
@@ -105,5 +108,33 @@ internal static class ExpertBandReference
             }
         }
         return new VocalSessionDefinition(recorded.EffectiveSelection, recorded.EffectiveSelection, microphones);
+    }
+}
+
+internal sealed class ReferenceConverter : JsonConverter<ExpertReference>
+{
+    public override ExpertReference Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+        reader.TokenType switch
+        {
+            JsonTokenType.Number => new ExpertScore(reader.GetInt64()),
+            JsonTokenType.String => Enum.Parse<ReferenceFailure>(reader.GetString()!),
+            JsonTokenType.Null => new NotApplicable(),
+            _ => throw new JsonException()
+        };
+
+    public override void Write(Utf8JsonWriter writer, ExpertReference reference, JsonSerializerOptions options)
+    {
+        switch (reference)
+        {
+            case ExpertScore score:
+                writer.WriteNumberValue(score.Value);
+                break;
+            case ReferenceFailure failure:
+                writer.WriteStringValue(failure.ToString());
+                break;
+            case NotApplicable:
+                writer.WriteNullValue();
+                break;
+        }
     }
 }

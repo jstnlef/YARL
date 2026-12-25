@@ -47,6 +47,7 @@ internal sealed class SubmissionIdentity
     }
 }
 
+internal sealed class ReplayReuseException() : Exception("Replay already submitted to this provider.");
 internal sealed class SubmissionConflictException() : Exception("Submission key already used for a different request.");
 
 internal readonly record struct Part(GameMode Mode, Instrument Instrument, Difficulty Difficulty,
@@ -72,5 +73,6 @@ internal sealed record SubmissionDecision(long SubmissionId, Board Board, Standi
     public bool PersonalBest => Standing?.EntryId == SubmissionId;
 }
 
-internal sealed record BoardCursor(Board Board, long ThroughId, int Offset);
-internal sealed record BoardPage(Standing[] Entries, BoardCursor? Next);
+internal readonly record struct PersonalBoards(string AccountId, string Ruleset, SongHash? Song, bool IncludeBands);
+internal sealed record PageCursor<T>(T Filter, long ThroughId, int Offset);
+internal sealed record StandingsPage<T>(Standing[] Entries, PageCursor<T>? Next);

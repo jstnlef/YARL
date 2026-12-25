@@ -1,6 +1,6 @@
 # Official pilot decisions
 
-These are product decisions for the official provider. Custom providers can choose different rules. The [loopback pilot](../README.md#ranked-submission-pilot) assumes trusted test performances with consent and live completion. Public credit still requires a decision on those assumptions and replay reuse. The [original evidence audit](eligibility-audit.md) preserves the Discord discussion and June experiments.
+These are product decisions for the official provider. Custom providers can choose different rules. The [loopback pilot](../README.md#ranked-submission-pilot) assumes trusted test performances with consent and live completion. Before public credit, decide whether to trust the game to submit only finished runs with permission from everyone seeking credit. The [original evidence audit](eligibility-audit.md) preserves the Discord discussion and June experiments.
 
 ## What we can claim
 
@@ -26,6 +26,8 @@ Use one band board per song under a given ruleset. Preserve repeated parts. Play
 
 Compare the band's points with an all-Expert bot playing the same lineup. The [matched experiment](../experiments/BandScoring/README.md#rerun-with-the-star-power-fixes) found less variation across lineups than the five-star target in all four tested scenarios. A lineup-specific reference lets guests, repeated parts and mixed difficulties share a board. Alternative Star Power paths can beat the bot, so leave the percentage uncapped. The experiment leaves fairness across instruments for human players open.
 
+For the pilot, keep a performance local if its reconstructed points exceed the signed 32-bit range of the game and replay header. The [large-band experiment](../experiments/BandScoring/README.md#32-player-stress-test) shows why the client and file format need a wider score before accepting those totals.
+
 Keep these identities distinct.
 
 | Question | What matters |
@@ -42,6 +44,8 @@ A cooperative vocal performance occupies one scoring slot even with several micr
 For official v1, allow offline play with a prior link to the destination provider. At start, freeze the intended destination, consent and account for each person seeking credit. Only live completion creates a submission. Imported files can be analyzed. Linking later cannot claim an earlier performance.
 
 Authenticate at upload. A delayed upload or retry keeps the original account claims, destination, request identity and exact replay bytes. Renew expired credentials for the same accounts and respect revoked consent. A provider switch must never redirect queued work. An identical retry should return the previous decision. Reject changed bytes or claims under the same request identity.
+
+One replay file can receive one final decision at this provider. Reserve the exact bytes after either credit or rejection, across all rulesets. Reject a different request key even if the accounts or competition rules have changed. This prevents a second claim using the same file. It cannot prove the first claimant played.
 
 Use the future person identity for links. A loadout change must not move a person's history. The planned profile split matters for final client attribution and can proceed independently of verifier work.
 

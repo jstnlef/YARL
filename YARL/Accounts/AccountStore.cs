@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
@@ -145,17 +146,17 @@ internal sealed class AccountStore(LeaderboardDatabase database, TimeProvider cl
 
     public Dictionary<string, Account> Lookup(IEnumerable<string> accountIds)
     {
+        var ids = accountIds.Distinct(StringComparer.Ordinal).ToArray();
+        var accounts = new Dictionary<string, Account>(StringComparer.Ordinal);
+        if (ids.Length == 0)
+        {
+            return accounts;
+        }
         using var db = database.Open();
         using var command = db.CreateCommand();
-        var ids = accountIds.Distinct(StringComparer.Ordinal).ToArray();
-        for (var i = 0; i < ids.Length; i++)
-        {
-            command.Parameters.AddWithValue($"$id{i}", ids[i]);
-        }
-        var names = string.Join(",", command.Parameters.Cast<SqliteParameter>().Select(p => p.ParameterName));
-        command.CommandText = $"SELECT id, display_name FROM accounts WHERE id IN ({names})";
+        command.CommandText = "SELECT id, display_name FROM accounts WHERE id IN (SELECT value FROM json_each($ids))";
+        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids, DatabaseJsonContext.Default.StringArray));
         using var rows = command.ExecuteReader();
-        var accounts = new Dictionary<string, Account>(StringComparer.Ordinal);
         while (rows.Read())
         {
             var account = new Account(rows.GetString(0), rows.GetString(1));

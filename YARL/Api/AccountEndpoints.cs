@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using YARL.Accounts;
 
@@ -19,22 +18,6 @@ internal sealed record ProfileUpdate(string? DisplayName);
 internal static class AccountEndpoints
 {
     private const int MaxBytes = 4096;
-    private const string PasswordPolicy = "password";
-
-    public static void AddRateLimits(IServiceCollection services)
-    {
-        services.AddRateLimiter(options =>
-        {
-            options.AddPolicy(PasswordPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress ?? IPAddress.None, _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 10,
-                    Window = TimeSpan.FromMinutes(1)
-                }));
-            options.OnRejected = (context, _) => new ValueTask(
-                ApiProblems.Error(429, "rate_limited", retryable: true).ExecuteAsync(context.HttpContext));
-        });
-    }
 
     public static void Map(WebApplication app, bool registration)
     {
@@ -44,8 +27,7 @@ internal static class AccountEndpoints
         {
             var http = context.HttpContext;
             http.Response.Headers.CacheControl = "no-store";
-            var local = app.Environment.IsDevelopment() && http.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip);
-            if (!http.Request.IsHttps && !local)
+            if (!SecureTransport(http.Request, app.Environment))
             {
                 return ApiProblems.Error(403, "https_required");
             }
@@ -66,10 +48,10 @@ internal static class AccountEndpoints
         if (registration)
         {
             group.MapPost("/register", (HttpRequest request, AccountStore store) =>
-                SignIn(request, store, register: true)).RequireRateLimiting(PasswordPolicy);
+                SignIn(request, store, register: true)).RequireRateLimiting(ApiRateLimits.Password);
         }
         group.MapPost("/login", (HttpRequest request, AccountStore store) =>
-            SignIn(request, store, register: false)).RequireRateLimiting(PasswordPolicy);
+            SignIn(request, store, register: false)).RequireRateLimiting(ApiRateLimits.Password);
         group.MapPost("/profile", Profile);
         group.MapPatch("/update", Update);
         group.MapPost("/logout", Logout);
@@ -140,7 +122,11 @@ internal static class AccountEndpoints
         return TypedResults.NoContent();
     }
 
-    private static string? Bearer(HttpRequest request)
+    internal static bool SecureTransport(HttpRequest request, IHostEnvironment environment) =>
+        request.IsHttps || (environment.IsDevelopment() &&
+            request.HttpContext.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip));
+
+    internal static string? Bearer(HttpRequest request)
     {
         var headers = request.Headers.Authorization;
         return headers.Count == 1 && AuthenticationHeaderValue.TryParse(headers[0], out var header) &&
@@ -149,7 +135,7 @@ internal static class AccountEndpoints
             ? token : null;
     }
 
-    private static IResult Unauthorized(HttpRequest request)
+    internal static IResult Unauthorized(HttpRequest request)
     {
         request.HttpContext.Response.Headers.WWWAuthenticate = "Bearer";
         return ApiProblems.Error(401, "session_expired");
