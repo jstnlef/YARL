@@ -1,4 +1,5 @@
 """Compare YARG's Unity gameplay scores with an isolated native YARL server."""
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -60,6 +61,28 @@ def verify(url, folder, manifest_sha256, song_hashes):
     return True
 
 
+@contextmanager
+def native_server(executable, temp, release, **options):
+    env = dict(os.environ, ASPNETCORE_ENVIRONMENT="Development",
+               Leaderboards__OfficialSongCatalog__ReleaseDirectories__0=str(release), **options)
+    log = Path(temp) / "server.log"
+    with log.open("w") as output:
+        server = subprocess.Popen([executable, "--urls", "http://127.0.0.1:0"], env=env,
+                                  cwd=temp, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(100):
+                match = re.search(r"Now listening on: (http://127\.0\.0\.1:\d+)", log.read_text())
+                if match or server.poll() is not None:
+                    break
+                time.sleep(.1)
+            if not match:
+                raise RuntimeError(log.read_text())
+            yield match.group(1)
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+
+
 def main(executable, recordings):
     with tempfile.TemporaryDirectory() as temp:
         release = Path(temp) / "release"
@@ -67,68 +90,50 @@ def main(executable, recordings):
                         recordings / "charts", release], check=True)
         if list(release.iterdir()) != [release / "catalog.json"]:
             raise RuntimeError("Expected a manifest-only release")
-        env = dict(os.environ, ASPNETCORE_ENVIRONMENT="Development",
-                   Leaderboards__EnableReplayVerification="true",
-                   Leaderboards__OfficialSongCatalog__ReleaseDirectories__0=str(release))
-        log = Path(temp) / "server.log"
-        with log.open("w") as output:
-            server = subprocess.Popen([executable, "--urls", "http://127.0.0.1:0"], env=env,
-                                      cwd=temp, stdout=output, stderr=subprocess.STDOUT)
+        with native_server(executable, temp, release, Leaderboards__EnableReplayVerification="true") as url:
+            with urllib.request.urlopen(f"{url}/provider/info", timeout=10) as response:
+                provider = json.load(response)["data"]
+                if provider["apiVersion"] != "v1" or not POLICY.items() <= provider.items():
+                    raise RuntimeError(f"Unexpected provider version policy: {provider}")
+                capabilities = provider["capabilities"]
+                if capabilities != {
+                    "supportsBand": True,
+                    "supportsLeaderboardRead": False,
+                    "supportsAccounts": False,
+                    "supportsReplayUpload": False,
+                    "supportsAccountRegistration": False,
+                }:
+                    raise RuntimeError(f"Unexpected public capabilities: {capabilities}")
             try:
-                for _ in range(100):
-                    match = re.search(r"Now listening on: (http://127\.0\.0\.1:\d+)", log.read_text())
-                    if match or server.poll() is not None:
-                        break
-                    time.sleep(.1)
-                if not match:
-                    raise RuntimeError(log.read_text())
-                url = match.group(1)
-                with urllib.request.urlopen(f"{url}/provider/info", timeout=10) as response:
-                    provider = json.load(response)["data"]
-                    if provider["apiVersion"] != "v1" or not POLICY.items() <= provider.items():
-                        raise RuntimeError(f"Unexpected provider version policy: {provider}")
-                    capabilities = provider["capabilities"]
-                    if capabilities != {
-                        "supportsBand": True,
-                        "supportsLeaderboardRead": False,
-                        "supportsAccounts": False,
-                        "supportsReplayUpload": False,
-                        "supportsAccountRegistration": False,
-                    }:
-                        raise RuntimeError(f"Unexpected public capabilities: {capabilities}")
-                try:
-                    urllib.request.urlopen(f"{url}/songs/bad-hash/status", timeout=10)
-                except urllib.error.HTTPError as error:
-                    problem = json.load(error)
-                    if (error.code != 400 or problem["status"] != 400 or problem["retryable"]
-                            or problem["code"] != "invalid_song_hash"):
-                        raise RuntimeError(f"Unexpected provider problem: {problem}") from error
-                else:
-                    raise RuntimeError("Provider accepted an invalid song hash")
-                with urllib.request.urlopen(f"{url}/songs/{'0' * 40}/status", timeout=10) as response:
-                    unknown = json.load(response)["data"]
-                    if (unknown["songEligible"] or unknown["submissionAllowed"]
-                            or unknown["reasonCode"] != "not_in_official_catalog"):
-                        raise RuntimeError(f"Unexpected unknown song status: {unknown}")
-                manifest = (release / "catalog.json").read_bytes()
-                manifest_sha256 = hashlib.sha256(manifest).hexdigest()
-                song_hashes = {song["songHash"] for song in json.loads(manifest)["songs"]}
-                if len(song_hashes) != 2:
-                    raise RuntimeError("Expected both Unity test charts")
-                for song_hash in song_hashes:
-                    with urllib.request.urlopen(f"{url}/songs/{song_hash}/status", timeout=10) as status:
-                        data = json.load(status)["data"]
-                        if data["releaseTag"] != "unity-test-2":
-                            raise RuntimeError("Wrong catalog release")
-                        if not (data["songEligible"] and not data["submissionAllowed"]
-                                and data["reasonCode"] == "replay_upload_disabled"):
-                            raise RuntimeError(f"Unexpected ranked submission status: {data}")
-                failures = [case for case in CASES if not verify(url, recordings / case, manifest_sha256, song_hashes)]
-                if failures:
-                    raise SystemExit("Validation failed: " + ", ".join(failures))
-            finally:
-                server.terminate()
-                server.wait(timeout=10)
+                urllib.request.urlopen(f"{url}/songs/bad-hash/status", timeout=10)
+            except urllib.error.HTTPError as error:
+                problem = json.load(error)
+                if (error.code != 400 or problem["status"] != 400 or problem["retryable"]
+                        or problem["code"] != "invalid_song_hash"):
+                    raise RuntimeError(f"Unexpected provider problem: {problem}") from error
+            else:
+                raise RuntimeError("Provider accepted an invalid song hash")
+            with urllib.request.urlopen(f"{url}/songs/{'0' * 40}/status", timeout=10) as response:
+                unknown = json.load(response)["data"]
+                if (unknown["songEligible"] or unknown["submissionAllowed"]
+                        or unknown["reasonCode"] != "not_in_official_catalog"):
+                    raise RuntimeError(f"Unexpected unknown song status: {unknown}")
+            manifest = (release / "catalog.json").read_bytes()
+            manifest_sha256 = hashlib.sha256(manifest).hexdigest()
+            song_hashes = {song["songHash"] for song in json.loads(manifest)["songs"]}
+            if len(song_hashes) != 2:
+                raise RuntimeError("Expected both Unity test charts")
+            for song_hash in song_hashes:
+                with urllib.request.urlopen(f"{url}/songs/{song_hash}/status", timeout=10) as status:
+                    data = json.load(status)["data"]
+                    if data["releaseTag"] != "unity-test-2":
+                        raise RuntimeError("Wrong catalog release")
+                    if not (data["songEligible"] and not data["submissionAllowed"]
+                            and data["reasonCode"] == "replay_upload_disabled"):
+                        raise RuntimeError(f"Unexpected ranked submission status: {data}")
+            failures = [case for case in CASES if not verify(url, recordings / case, manifest_sha256, song_hashes)]
+            if failures:
+                raise SystemExit("Validation failed: " + ", ".join(failures))
 
 
 if __name__ == "__main__":

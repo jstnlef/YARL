@@ -22,6 +22,20 @@ python3 verify.py "$YARL_UNITY_OUTPUT/server/YARL" "$YARL_UNITY_OUTPUT"
 
 The driver waits for a loopback address, checks the test catalog release, sends each saved replay and its complete scoring chart together as multipart data and compares each player's points and bonus, the band score, replay eligibility, overall eligibility and the exact Expert reference and normalized percentage. Any mismatch makes the driver exit nonzero. The synthetic profile is only for this isolated test.
 
+## Check the Unity provider client
+
+After the replay run, use the same recordings and native executable with a disposable YARG checkout that includes the leaderboard client. Keep the editor closed on that checkout while running this command.
+
+```sh
+cp UnityProviderTests.cs "$project/Assets/Tests/EditMode/"
+python3 -B providers.py "$YARL_UNITY_OUTPUT/server/YARL" "$YARL_UNITY_OUTPUT" \
+  /Applications/Unity/Hub/Editor/6000.3.5f2/Unity.app/Contents/MacOS/Unity "$project"
+```
+
+The driver starts two providers on ephemeral loopback ports. It seeds YARL through the ranked API with a disposable account and the solo and band guitar recordings. The second provider serves the keyboard and vocal chart under a URL prefix. YARL has no catalog entry for that chart. The same recording earns 2,860 raw band points and 360 solo Pro Keys points on a separate preset. This checks that the client accepts the provider’s decisions without applying the pilot’s rules locally.
+
+The tests use the Unity client for discovery, authentication, public and personal standings, and replay downloads. A redirect must leave the other provider and the local replay usable. The driver writes `providers.xml` and `providers.log` under `YARL_UNITY_OUTPUT`. The servers and temporary database last only for the run. This check uses the client API directly and does not drive Unity menus or test a shipped game build.
+
 ## Coverage and limits
 
 The test injects timed guitar, drum, keyboard and vocal inputs through `BasePlayer.OnGameInput` on inactive Unity objects. It calls the unison handler and player engine updates directly, samples the same player score and bonus properties used by gameplay, then calls `GameManager.SaveReplay`. Each case uses fresh engines. The instruments case pairs five-fret guitar with native six-fret guitar and Pro Drums. It checks individual points (200, 150, 180) and bonuses (0, 50, 60) for a total of 640. The calibration and pause cases use duplicate guitar parts. Pause records are supplied directly. No hardware input, scene transitions, pause UI, audio synchronization or local database writes are exercised.
