@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
-POLICY = {"replayVersion": 22, "engineVersion": 10}
+POLICY = {"replayVersion": 22, "engineVersion": 11}
 CASES = ["solo", "band", "paused", "excessive-pauses", "calibrated-expired",
          "calibrated", "mixed-calibration", "mixed-expired", "instruments",
          "keys", "keys-miss", "pro-keys", "vocals", "harmonies", "harm2", "ensemble", "ensemble-expert"]
@@ -50,7 +50,7 @@ def verify(url, folder, manifest_sha256, song_hashes):
             and result["scoreVerified"] and players == live
             and result["calculatedBandScore"] == total
             and result["bandBonusScore"] == sum(row[1] for row in live)
-            and result["replayHeaderScore"] == sum(row[0] for row in live)
+            and result["replayHeaderScore"] == total
             and result["replayEligibility"] == expected
             and result["eligibility"] == ("ineligible" if denied else "indeterminate")
             and ("excessive_pauses" in result["reasons"]) == denied

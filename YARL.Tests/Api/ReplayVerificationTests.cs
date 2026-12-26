@@ -108,10 +108,10 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task VerifiesSharedStarPowerAgainstLiveGameplay(bool swapBonuses, bool includeBonusInHeader)
+    public async Task VerifiesSharedStarPowerAgainstLiveGameplay(bool swapBonuses, bool omitBonusFromHeader)
     {
         var song = CreateSong();
-        var bytes = CreateReplay(song, 2, false, true, swapBonuses, includeBonusInHeader);
+        var bytes = CreateReplay(song, 2, false, true, swapBonuses, omitBonusFromHeader);
         using var server = AnalysisProvider();
         using var client = server.CreateClient();
         using var response = await Upload(client, bytes);
@@ -129,7 +129,8 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         }
         else Assert.Null(result.NormalizedBandPercent);
         Assert.Equal(_liveScore - _liveBonus, result.CalculatedPlayerTotal);
-        Assert.Equal(!swapBonuses && !includeBonusInHeader, result.ScoreVerified);
+        Assert.Equal(omitBonusFromHeader ? _liveScore - _liveBonus : _liveScore, result.ReplayHeaderScore);
+        Assert.Equal(!swapBonuses && !omitBonusFromHeader, result.ScoreVerified);
         Assert.All(result.Players, player => Assert.Equal(!swapBonuses, player.StatsMatch));
         Assert.Equal(result.BandBonusScore, result.Players.Sum(p => (long)p.RecordedBandBonus));
     }
@@ -607,7 +608,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     private long _liveBonus;
 
     private byte[] CreateReplay(SongEntry song, int count, bool swapPoints, bool activate = false,
-        bool swapBonuses = false, bool includeBonusInHeader = false, Difficulty firstDifficulty = Difficulty.Expert,
+        bool swapBonuses = false, bool omitBonusFromHeader = false, Difficulty firstDifficulty = Difficulty.Expert,
         Difficulty otherDifficulty = Difficulty.Expert)
     {
         var manager = new EngineManager();
@@ -672,7 +673,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
             summaries[i] = new GuitarReplayStats(frame.Profile.Name, false, summary);
         }
         var (success, saved) = ReplayIO.TrySerialize(_root.FullName, song, 1, 5,
-            summaries.Sum(s => s.Score) + (includeBonusInHeader ? (int)_liveBonus : 0), default, [], false, summaries, data);
+            checked((int)(omitBonusFromHeader ? _liveScore - _liveBonus : _liveScore)), default, [], false, summaries, data);
         Assert.True(success);
         // Two fixtures for the same song in one second would share Core's output path.
         var bytes = File.ReadAllBytes(saved.FilePath);

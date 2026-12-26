@@ -13,7 +13,7 @@ internal sealed record ValidatorVersion(
     {
         // ReplayIO accepts the current pair. A Core upgrade needs a deliberate compatibility decision.
         var pair = (Replay: ReplayIO.REPLAY_VERSIONS.CURRENT, Engine: ReplayIO.ENGINE_VERSION);
-        if (pair != (22, 10))
+        if (pair != (22, 11))
         {
             throw new InvalidOperationException(
                 $"Review the ranked eligibility policy before enabling Core replay/engine versions {pair}.");

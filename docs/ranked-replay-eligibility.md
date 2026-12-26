@@ -18,7 +18,7 @@ The pilot uses the Default preset at normal speed with gameplay modifiers, bots 
 
 Solo boards separate song, gameplay mode, chart part, difficulty and effective vocal selection. For example, a keyboard player can play a guitar chart. Grouping by part alone would place that performance on a guitar player's board.
 
-The [version proposal](versioning.md) excludes historical backfill. In the [June sample](history/eligibility-audit.md#evidence-from-local-runs), repeated analysis was stable even when it disagreed with the original score. Reserializing old inputs also gave them a newer format label.
+The [pilot version policy](versioning.md) applies to new performances only. Replays must retain the versions recorded during play.
 
 ## Band comparison
 

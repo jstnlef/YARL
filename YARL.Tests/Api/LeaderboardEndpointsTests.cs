@@ -28,7 +28,7 @@ public class LeaderboardEndpointsTests(TestApiFactory factory) : IClassFixture<T
         Assert.Equal("official", payload.Data.ProviderType);
         Assert.Equal("v1", payload.Data.ApiVersion);
         Assert.Equal(22, payload.Data.ReplayVersion);
-        Assert.Equal(10, payload.Data.EngineVersion);
+        Assert.Equal(11, payload.Data.EngineVersion);
         Assert.True(payload.Data.Capabilities.SupportsBand);
         Assert.False(payload.Data.Capabilities.SupportsLeaderboardRead);
         Assert.False(payload.Data.Capabilities.SupportsAccounts);

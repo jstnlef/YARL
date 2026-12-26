@@ -89,8 +89,7 @@ internal sealed class ReplayVerifier(
         }
 
         var (players, playerTotal, bandBonus) = AssessPlayers(analyzer, results);
-        // YARG writes only individual scores to the header, then adds shared bonuses on the score screen.
-        var verified = playerTotal == info.BandScore && players.All(p => p.StatsMatch);
+        var verified = playerTotal + bandBonus == info.BandScore && players.All(p => p.StatsMatch);
         if (!verified)
         {
             policy.Reject(EligibilityReason.ScoreOrStatsMismatch);

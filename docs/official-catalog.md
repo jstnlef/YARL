@@ -1,6 +1,6 @@
 # Preparing a catalog from an official setlist
 
-This is the proposed release-team workflow. The [local rehearsal](../experiments/UnityValidation/README.md#phase-1-loopback-rehearsal) used synthetic charts. Testing with an official setlist requires the matching release export.
+This is the proposed release-team workflow. The [local rehearsal](../experiments/UnityValidation/README.md#ranked-loopback-check) used synthetic charts. Testing with an official setlist requires the matching release export.
 
 Import each release on a trusted build machine. The [launcher index](https://releases.yarg.in/profiles/) lists the setlist profiles. The [main setlist profile](https://releases.yarg.in/profiles/8474d8ad-15bd-492c-927b-003940100fa1/) supplies the profile UUID, embedded release UUID and tag, and the artist and title of each song. It contains no chart hashes. An artist and title match only checks completeness. **Only use chart exports supplied by the trusted release pipeline.** Never point the importer at an untrusted player library.
 

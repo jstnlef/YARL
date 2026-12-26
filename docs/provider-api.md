@@ -141,7 +141,7 @@ If Bob's session expires, the provider returns HTTP 401 with `code: session_expi
 
 YARL authenticates every linked account on each retry. Reuse the original submission key. Changing the replay bytes, scoring chart bytes or ordered account IDs (including guest positions) under that key returns `idempotency_conflict`. Renewed tokens, multipart boundaries, song metadata and optional game version diagnostics can change. YARL stores the original `gameVersion` for diagnostics and never uses it to decide eligibility.
 
-An identical retry returns its original decision even after a version cutoff or [score retirement](versioning.md#retiring-scores). A provider can report `submission_in_progress` for a concurrent retry. Once YARL credits or rejects a recording, submitting identical bytes under another key returns HTTP 409 `replay_already_submitted` across all accounts.
+An identical retry returns its original decision. A provider can report `submission_in_progress` for a concurrent retry. Once YARL credits or rejects a recording, submitting identical bytes under another key returns HTTP 409 `replay_already_submitted` across all accounts.
 
 A final HTTP 200 receipt contains `submissionId`, `songHash` and a nonempty `results` array. Process every result. Each target appears at most once. The array order has no attribution meaning.
 

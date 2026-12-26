@@ -28,6 +28,6 @@ At that revision, the suites passed 300 Unity EditMode tests, 75 YARL tests and 
 
 ## Limits of the evidence
 
-- **Official release rehearsal.** The [synthetic rollback test](../experiments/UnityValidation/README.md#phase-1-loopback-rehearsal) cannot establish provenance. A [rehearsal with an official setlist](official-catalog.md#first-official-rehearsal) needs a trusted pre-packaging chart export and matching launcher profile.
+- **Official release rehearsal.** The [synthetic submission test](../experiments/UnityValidation/README.md#ranked-loopback-check) cannot establish provenance. A [rehearsal with an official setlist](official-catalog.md#first-official-rehearsal) needs a trusted pre-packaging chart export and matching launcher profile.
 - **Large bands.** The [stress experiment](../experiments/BandScoring/README.md#32-player-stress-test) reached 2,273,140,500 points at 30 players. A wider accumulator at the provider cannot recover an already wrapped client total. The pilot now declines scores outside the signed 32-bit range. Wider totals would require changes to gameplay and recording.
 - **Public intake.** Keep verification restricted to trusted local files. The [ranked pilot](local-pilot.md#test-ranked-submissions) bounds worker time and monitors memory. Public intake still needs isolation from the service account and enforceable host resource limits. Decide which missing evidence the official provider will accept before crediting a score. See the [policy decisions](ranked-replay-eligibility.md).

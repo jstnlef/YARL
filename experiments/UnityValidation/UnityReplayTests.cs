@@ -248,7 +248,7 @@ namespace YARG.Tests.EditMode
                     Assert.That(scores.Sum() + bonuses.Sum(), Is.EqualTo(count == 1 ? 200 : 600));
                 var replay = (ReplayInfo) Call(manager, "SaveReplay", (double) duration, folder);
                 Assert.That(replay, Is.Not.Null);
-                Assert.That(replay.BandScore, Is.EqualTo(scores.Sum()));
+                Assert.That(replay.BandScore, Is.EqualTo(scores.Sum() + bonuses.Sum()));
                 File.WriteAllLines(Path.Combine(folder, "live.csv"), scores.Select((s, i) => $"{s},{bonuses[i]}"));
                 Call(Find("YARG.Replays.ReplayContainer"), "RemoveReplay", replay.FilePath);
 
@@ -256,6 +256,7 @@ namespace YARG.Tests.EditMode
                 var (status, info, data) = ReplayIO.TryDeserialize(replay.FilePath, default);
                 Assert.That(status, Is.EqualTo(ReplayReadResult.Valid));
                 Assert.That(info.ReplayVersion, Is.EqualTo(22));
+                Assert.That(info.EngineVersion, Is.EqualTo(11));
                 for (int i = 0; i < count; i++)
                 {
                     var person = GetMember(players[i], "Player");

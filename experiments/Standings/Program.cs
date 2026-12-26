@@ -274,7 +274,7 @@ static Result[] Seed(string path, Board board, int attempts, int competitors, in
                 CASE WHEN $band THEN json_array(null,printf('%032x',player),printf('%032x',player+1))
                      ELSE json_array(printf('%032x',player)) END,
                 CASE WHEN $band THEN 3 * points ELSE points END,
-                CASE WHEN $band THEN 600000 + player * 3 END, printf('%064x',1),22,10,printf('%048x',1),printf('%048x',2)
+                CASE WHEN $band THEN 600000 + player * 3 END, printf('%064x',1),$replayVersion,$engineVersion,printf('%048x',1),printf('%048x',2)
             FROM runs;
             INSERT INTO submission_slots(submission_id,slot,account_id,mode,instrument,difficulty,score,band_bonus)
             SELECT id, slot, CASE WHEN slot < 2 THEN json_extract(competitor, '$[' || (slot + $band) || ']') END,
@@ -282,6 +282,9 @@ static Result[] Seed(string path, Board board, int attempts, int competitors, in
             FROM submissions CROSS JOIN (SELECT 0 AS slot UNION ALL SELECT 1 UNION ALL SELECT 2)
             WHERE slot = 0 OR $band;
             """;
+        var validator = ValidatorVersion.ForCurrentBuild();
+        command.Parameters.AddWithValue("$replayVersion", validator.ReplayVersion);
+        command.Parameters.AddWithValue("$engineVersion", validator.EngineVersion);
         command.Parameters.AddWithValue("$rows", attempts * boards);
         command.Parameters.AddWithValue("$boards", boards);
         command.Parameters.AddWithValue("$competitors", competitors);

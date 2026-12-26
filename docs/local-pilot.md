@@ -4,7 +4,7 @@ Use a disposable directory, synthetic accounts and trusted files. Bind to loopba
 
 ## Build the service
 
-Start in the YARL repository root with the .NET 11 SDK, native build tools, Python 3 and a compatible YARG.Core checkout at `../YARG.Core`. The [ranked rehearsal](../experiments/UnityValidation/README.md#phase-1-loopback-rehearsal) used Core `442015c7`. For a different checkout, add `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` to both .NET commands.
+Start in the YARL repository root with the .NET 11 SDK, native build tools, Python 3 and a compatible YARG.Core checkout at `../YARG.Core`. Use the same Core revision as YARG’s submodule, currently `88df167bef3dabe89c90163412027a6e47e91109`. For a different checkout, add `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` to both .NET commands.
 
 ```sh
 pilot=$(mktemp -d)
@@ -29,7 +29,7 @@ Expect two songs from `unity-test-2`. The [catalog guide](official-catalog.md) c
 
 ## Browse without an account
 
-Start the server in that shell. These settings enable board reads against a new SQLite file. Use a fresh database for schema v2. Earlier pilot databases are incompatible. Uploads and accounts stay off.
+Start the server in that shell. These settings enable board reads against a new SQLite file. Uploads and accounts stay off.
 
 ```sh
 export Leaderboards__StandingsDatabase="$pilot/standings.sqlite"
@@ -93,6 +93,6 @@ SQLite keeps the pilot on one host. Use a separate file for each provider and st
 
 When diagnosing a band mismatch, keep three conventions in mind.
 
-- A replay header represents the players' personal points. The gameplay total also includes shared bonuses. Comparing the header directly with the score screen creates a false mismatch.
+- The replay header includes personal points and shared bonuses. Verify the total and each player’s share independently.
 - A coda award contributes to personal points but has no separate serialized frame field. Check the player summary and the simulated total before blaming playback.
 - Unity has already adjusted the input timestamps for calibration. Applying the offset a second time can move a note across a shared Star Power activation. Use the [mixed-calibration cases](../experiments/UnityValidation/README.md) to distinguish a clock error from an arithmetic one.
