@@ -7,27 +7,22 @@ internal enum SubmissionError
     IdempotencyConflict,
     ReplayAlreadySubmitted,
     ScoreOutOfRange,
-    RulesetChanged,
     EligibilityUnresolved
 }
 
 internal union SubmissionOutcome(SubmissionDecision, SubmissionError, RejectionReason, VerificationFailure);
 
-internal sealed class RankedSubmission(StandingsStore standings, VerificationWorker verifier, ValidatorVersion validator)
+internal sealed class RankedSubmission(StandingsStore standings, VerificationWorker verifier)
 {
     // Only the trusted pilot calls this. Live completion and consent cannot be inferred from a replay.
     public async Task<SubmissionOutcome> Evaluate(SubmissionIdentity request, string path, CancellationToken token)
     {
         try
         {
-            // A completed retry must survive changes to the ruleset, replay reader and catalog.
+            // A completed retry must survive changes to the replay reader and catalog.
             if (standings.Find(request) is { } previous)
             {
                 return previous;
-            }
-            if (request.Ruleset != validator.Ruleset)
-            {
-                return SubmissionError.RulesetChanged;
             }
 
             var outcome = await verifier.Verify(path, request.Accounts.Length, token);

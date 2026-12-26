@@ -32,7 +32,7 @@ export Leaderboards__OfficialSongCatalog__ReleaseDirectories__0=/catalog/officia
 
 ## Tracing a verification
 
-Archive the exact manifest with the validator build and ruleset. Compare the SHA-256 digest of that file with `catalogManifestSha256` from [local analysis](local-pilot.md#analyze-a-replay) or the digest stored with a ranked decision. Look up `songHash` and compare `scoringChartSha256` with the submitted scoring chart digest. To investigate a discrepancy, regenerate the scoring chart from the release archive. The two digests establish the scoring data used for verification. They cannot prove which files were installed during play.
+Archive the exact manifest with the validator and Core builds. Compare the SHA-256 digest of that file with `catalogManifestSha256` from [local analysis](local-pilot.md#analyze-a-replay) or the digest stored with a ranked decision. Look up `songHash` and compare `scoringChartSha256` with the submitted scoring chart digest. To investigate a discrepancy, regenerate the scoring chart from the release archive. The two digests establish the scoring data used for verification. They cannot prove which files were installed during play.
 
 An unrelated song update changes the manifest digest. Keep existing standings when the scoring inputs remain equivalent. For changed charts or settings, [review BTracks](btrack-audit.md) for the played parts and, for bands, the all-Expert reference lineup. A change in the reference alone can change the ranking.
 

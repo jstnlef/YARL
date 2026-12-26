@@ -13,8 +13,8 @@ public sealed class StandingsStoreTests : IDisposable
     private static readonly SongHash Song = new(TestApiFactory.KnownSongHash);
     private static readonly ValidatorVersion Validator = ValidatorVersion.ForCurrentBuild();
     private static readonly Part Guitar = new(GameMode.FiveFretGuitar, Instrument.FiveFretGuitar, Difficulty.Expert);
-    private static readonly Board Solo = new(Song, Validator.Ruleset, Guitar);
-    private static readonly Board Band = new(Song, Validator.Ruleset);
+    private static readonly Board Solo = new(Song, Guitar);
+    private static readonly Board Band = new(Song);
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
     private readonly string _path;
     private readonly StandingsStore _store;
@@ -28,7 +28,7 @@ public sealed class StandingsStoreTests : IDisposable
     public void Dispose() => _root.Delete(true);
 
     private static SubmissionIdentity Request(params string?[] accounts) =>
-        new(Guid.NewGuid(), Validator.Ruleset, SHA256.HashData(Guid.NewGuid().ToByteArray()), new byte[32], [.. accounts]);
+        new(Guid.NewGuid(), SHA256.HashData(Guid.NewGuid().ToByteArray()), new byte[32], [.. accounts]);
 
     private static PerformanceAssessment Assessment(int score, long? reference = null, int count = 1,
         int bonus = 0, Part? first = null)
@@ -122,7 +122,7 @@ public sealed class StandingsStoreTests : IDisposable
     }
 
     [Fact]
-    public void SoloBoardsSeparateModePartDifficultyVocalSelectionSongAndRuleset()
+    public void SoloBoardsSeparateModePartDifficultyVocalSelectionAndSong()
     {
         Part[] parts =
         [
@@ -141,11 +141,54 @@ public sealed class StandingsStoreTests : IDisposable
             Assert.Equal(part, Assert.Single(entry.Slots).Part);
         }
         Assert.Empty(_store.ReadBoard(Solo with { Song = new(TestApiFactory.UnknownSongHash) }).Entries);
-        Assert.Empty(_store.ReadBoard(Solo with { Ruleset = "next" }).Entries);
     }
 
     [Fact]
-    public void RetriesBindExactBytesRulesetAndOrderedClaims()
+    public void RetiringVocalPerformancesPreservesGuitarScoresAndOriginalReceipts()
+    {
+        var vocal = new Part(GameMode.Vocals, Instrument.Harmony, Difficulty.Expert, VocalChartSelection.Harm1);
+        var guitar = _store.Record(Request("Alice"), Assessment(300));
+        _store.Record(Request("Alice"), Assessment(400, first: vocal));
+        var guitars = _store.Record(Request("Alice", "Bob"), Assessment(100, 200, 2));
+        var mixed = Request("Bob", "Alice");
+        var previousBest = _store.Record(mixed, Assessment(200, 200, 2, first: vocal));
+        var other = Request("Carol", null);
+        Assert.Equal(2, _store.Record(other, Assessment(150, 200, 2)).Standing!.Rank);
+
+        using (var db = new LeaderboardDatabase(_path).Open())
+        using (var command = db.CreateCommand())
+        {
+            command.CommandText = """
+                UPDATE submissions
+                SET retired_after_id = (SELECT max(id) FROM submissions),
+                    retired_at = CURRENT_TIMESTAMP, retirement_reason = 'Vocal scoring changed'
+                WHERE rejection IS NULL AND retired_after_id IS NULL
+                    AND id IN (SELECT submission_id FROM submission_slots WHERE vocal_selection IS NOT NULL)
+                """;
+            Assert.Equal(2, command.ExecuteNonQuery());
+        }
+
+        var reopened = new StandingsStore(_path);
+        Assert.Empty(reopened.ReadBoard(new Board(Song, vocal)).Entries);
+        Assert.Equal(guitar.SubmissionId, Assert.Single(reopened.ReadBoard(Solo).Entries).EntryId);
+        Assert.Equal([150L, 100L], reopened.ReadBoard(Band).Entries.Select(e => e.Score));
+        var summary = reopened.ReadSummary(new PersonalBoards("Alice", null, true));
+        Assert.Equal([guitars.SubmissionId, guitar.SubmissionId], summary.Entries.Select(e => e.EntryId));
+        Assert.Equal(2, summary.Entries[0].Rank);
+        Assert.Equal(1, Assert.Single(reopened.ReadSummary(new PersonalBoards("Carol", null, true)).Entries).Rank);
+
+        // The first new performance can beat the remaining best even at a lower score than the retired one.
+        var current = reopened.Record(Request("Alice", "Bob"), Assessment(160, 200, 2, first: vocal));
+        Assert.True(current.PersonalBest);
+        Assert.Equal(1, current.Standing!.Rank);
+        Assert.Equal(previousBest.SubmissionId, reopened.Find(mixed)!.Standing!.EntryId);
+        Assert.Equal(2, reopened.Find(other)!.Standing!.Rank);
+        Assert.Throws<ReplayReuseException>(() => reopened.Find(new SubmissionIdentity(Guid.NewGuid(),
+            Convert.FromHexString(mixed.ReplaySha256), new byte[32], mixed.Accounts)));
+    }
+
+    [Fact]
+    public void RetriesBindExactBytesAndOrderedClaims()
     {
         var request = Request("A", null, "B");
         var assessment = Assessment(100, 200, 3);
@@ -153,11 +196,10 @@ public sealed class StandingsStoreTests : IDisposable
         Assert.Equal(decision.SubmissionId, _store.Record(request, assessment).SubmissionId);
         SubmissionIdentity[] changes =
         [
-            new(request.Key, request.Ruleset, SHA256.HashData([1, 2]), new byte[32], request.Accounts),
-            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), SHA256.HashData([3]), request.Accounts),
-            new(request.Key, "other", Convert.FromHexString(request.ReplaySha256), new byte[32], request.Accounts),
-            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), new byte[32], "B", null, "A"),
-            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), new byte[32], "A", null, null)
+            new(request.Key, SHA256.HashData([1, 2]), new byte[32], request.Accounts),
+            new(request.Key, Convert.FromHexString(request.ReplaySha256), SHA256.HashData([3]), request.Accounts),
+            new(request.Key, Convert.FromHexString(request.ReplaySha256), new byte[32], "B", null, "A"),
+            new(request.Key, Convert.FromHexString(request.ReplaySha256), new byte[32], "A", null, null)
         ];
         foreach (var changed in changes)
         {
@@ -208,7 +250,7 @@ public sealed class StandingsStoreTests : IDisposable
         var digest = SHA256.HashData([4, 5, 6]);
         var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(i => Task.Run(() =>
         {
-            var identity = new SubmissionIdentity(Guid.NewGuid(), Validator.Ruleset, digest, new byte[32], $"player{i}");
+            var identity = new SubmissionIdentity(Guid.NewGuid(), digest, new byte[32], $"player{i}");
             try
             {
                 _store.Record(identity, Assessment(100));
@@ -226,7 +268,7 @@ public sealed class StandingsStoreTests : IDisposable
     [Fact]
     public void PersonalSummaryRanksEachRosterOnItsBoardAndPreservesMembershipOnRetry()
     {
-        var filter = new PersonalBoards("A", Validator.Ruleset, null, true);
+        var filter = new PersonalBoards("A", null, true);
         _store.Record(Request("A"), Assessment(100));
         _store.Record(Request("A", null), Assessment(150, 200, 2));
         _store.Record(Request("B", "A"), Assessment(100, 200, 2));
@@ -265,7 +307,7 @@ public sealed class StandingsStoreTests : IDisposable
         using var command = db.CreateCommand();
         command.CommandText = "EXPLAIN QUERY PLAN " + StandingsStore.HistorySql;
         command.Parameters.AddWithValue("$song", Song.Value);
-        command.Parameters.AddWithValue("$ruleset", Band.Ruleset);
+        command.Parameters.AddWithValue("$receipt", DBNull.Value);
         command.Parameters.AddWithValue("$division", "band");
         command.Parameters.AddWithValue("$through", receipt.SubmissionId);
         using var plan = command.ExecuteReader();

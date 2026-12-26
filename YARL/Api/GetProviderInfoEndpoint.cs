@@ -19,7 +19,6 @@ internal static class GetProviderInfoEndpoint
             options.Value.ProviderType,
             options.Value.ApiVersion,
             options.Value.Capabilities,
-            validator.Ruleset,
             validator.ReplayVersion,
             validator.EngineVersion);
 

@@ -18,7 +18,6 @@ public sealed record ReplayVerification(
     long? ExpertReferenceScore,
     double? NormalizedBandPercent,
     PlayerVerification[] Players,
-    string Ruleset,
     string ReplayEligibility,
     string Eligibility,
     string[] Reasons)
@@ -38,7 +37,7 @@ public sealed record ReplayVerification(
             assessment.Players.Select(p => new PlayerVerification(p.Slot, p.Instrument.ToString(),
                 p.GameMode.ToString(), p.Difficulty.ToString(), p.RecordedScore, p.CalculatedScore,
                 p.RecordedBandBonus, p.CalculatedBandBonus, p.StatsMatch)).ToArray(),
-            validator.Ruleset, Code(assessment.ReplayEligibility.Status), Code(eligibility.Status),
+            Code(assessment.ReplayEligibility.Status), Code(eligibility.Status),
             eligibility.Reasons.Select(Code).ToArray())
         {
             CatalogManifestSha256 = assessment.CatalogManifestSha256

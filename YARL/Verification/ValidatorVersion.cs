@@ -4,7 +4,6 @@ using YARG.Core.Replays;
 namespace YARL.Verification;
 
 internal sealed record ValidatorVersion(
-    string Ruleset,
     int ReplayVersion,
     int EngineVersion,
     string? Build,
@@ -17,10 +16,10 @@ internal sealed record ValidatorVersion(
         if (pair != (22, 10))
         {
             throw new InvalidOperationException(
-                $"Review the official ruleset before enabling Core replay/engine versions {pair}.");
+                $"Review the ranked eligibility policy before enabling Core replay/engine versions {pair}.");
         }
 
-        return new("official-default-v1", pair.Replay, pair.Engine,
+        return new(pair.Replay, pair.Engine,
             BuildOf(typeof(ReplayVerifier).Assembly), BuildOf(typeof(ReplayIO).Assembly));
     }
 

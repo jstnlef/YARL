@@ -23,5 +23,5 @@
 | Expert reference | The points earned by bots playing the lineup on Expert. This is the denominator for band rankings. |
 | Eligibility | Whether a song or performance meets the provider's competition rules. A readable replay can still be ineligible. |
 | Attribution | Which accounts receive credit. Possessing a replay cannot establish who played. |
-| Submission | A request for one provider to evaluate a performance. A retry with the original key, bytes, ruleset and ordered account claims belongs to the same submission. |
+| Submission | A request for one provider to evaluate a performance. A retry with the original key, bytes and ordered account claims belongs to the same submission. |
 | Standings snapshot | The set of decisions included when reading the first page. Later pages exclude newer submissions. |

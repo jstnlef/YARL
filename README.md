@@ -9,7 +9,7 @@ Each submission includes the replay and the complete scoring chart for one song.
 The server keeps the manifest and discards both uploaded files after the request. In ranked mode, YARL authenticates each linked account, checks the performance against the pilot rules and records the decision in SQLite. Each board shows one best result per competitor. Retrying a submission returns the original decision, even if the standings have changed since then.
 
 - **Solo** players compete on points for the same song, gameplay mode, chart part and difficulty. For example, playing a guitar chart on keys puts the score on a separate board from playing it on guitar.
-- **Bands** share one board per song and ruleset. YARL compares the band's total with an Expert bot performance using the same parts. Repeated instruments and guests count toward both totals. Only linked players receive credit.
+- **Bands** share one board per song. YARL compares the band's total with an Expert bot performance using the same parts. Repeated instruments and guests count toward both totals. Only linked players receive credit.
 
 A band in the [Unity tests](experiments/UnityValidation/README.md) scored 1,660 points on Hard Keys, Expert Pro Keys and Medium harmonies. The Expert reference scored 2,860, giving the band **58.04%**. A band can beat the reference, so the percentage has no upper cap.
 

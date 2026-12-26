@@ -14,7 +14,7 @@ paths:
       operationId: getProviderInfo
       responses:
         '200':
-          description: Provider capabilities and the active ruleset
+          description: Provider capabilities and supported replay and engine versions
           content:
             application/json:
               schema:
@@ -46,7 +46,6 @@ paths:
       x-requires: [supportsLeaderboardRead]
       parameters:
         - $ref: '#/components/parameters/SongHash'
-        - $ref: '#/components/parameters/Ruleset'
         - { in: query, name: gameMode, required: true, schema: { $ref: '#/components/schemas/GameMode' } }
         - { in: query, name: instrument, required: true, schema: { $ref: '#/components/schemas/Instrument' } }
         - { in: query, name: difficulty, required: true, schema: { $ref: '#/components/schemas/Difficulty' } }
@@ -62,7 +61,6 @@ paths:
       x-requires: [supportsLeaderboardRead, supportsBand]
       parameters:
         - $ref: '#/components/parameters/SongHash'
-        - $ref: '#/components/parameters/Ruleset'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -75,7 +73,6 @@ paths:
       security: [{ bearer: [] }]
       parameters:
         - { in: query, name: songHash, schema: { $ref: '#/components/schemas/Hash' } }
-        - $ref: '#/components/parameters/Ruleset'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -152,11 +149,11 @@ paths:
         Validate the whole roster before credit or retrieval of an earlier decision.
         Include exactly one complete v1 scoringChart and one replayFile.
         YARL checks the chart digest against the release manifest before decoding.
-        Retries keep the same key, ordered account IDs and guest slots, ruleset,
+        Retries keep the same key, ordered account IDs and guest slots,
         replay bytes and scoring chart bytes.
         Session tokens may change and must never be logged or stored with the
         submission. In YARL, a credited or rejected decision binds the
-        replay bytes to one key across all rulesets. Reusing the bytes with
+        replay bytes to one key. Reusing the bytes with
         another key returns 409 replay_already_submitted.
       x-requires: [supportsAccounts, supportsReplayUpload]
       parameters:
@@ -170,7 +167,7 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [replayFile, scoringChart, ruleset, participants]
+              required: [replayFile, scoringChart, participants]
               additionalProperties: false
               properties:
                 replayFile: { type: string, format: binary, minLength: 1, maxLength: 33554432, description: Original replay bytes }
@@ -180,8 +177,7 @@ paths:
                   minLength: 1
                   maxLength: 16777216
                   description: ScoringChartIO v1 bytes for all supported parts and difficulties of one song. No source files or containers.
-                ruleset: { $ref: '#/components/schemas/Name' }
-                gameVersion: { type: string, description: Optional client diagnostic }
+                gameVersion: { type: string, description: Optional client build label up to 1024 UTF-8 bytes. Only the original value is stored. }
                 participants: { $ref: '#/components/schemas/Participants' }
             encoding:
               replayFile: { contentType: application/octet-stream }
@@ -217,11 +213,6 @@ components:
       name: songHash
       required: true
       schema: { $ref: '#/components/schemas/Hash' }
-    Ruleset:
-      in: query
-      name: ruleset
-      required: true
-      schema: { $ref: '#/components/schemas/Name' }
     Limit:
       in: query
       name: limit
@@ -324,12 +315,11 @@ components:
     Points: { type: integer, format: int64, minimum: 0 }
     Provider:
       type: object
-      required: [displayName, providerType, apiVersion, ruleset, replayVersion, engineVersion, capabilities]
+      required: [displayName, providerType, apiVersion, replayVersion, engineVersion, capabilities]
       properties:
         displayName: { $ref: '#/components/schemas/Name' }
         providerType: { $ref: '#/components/schemas/Name' }
         apiVersion: { type: string, const: v1 }
-        ruleset: { $ref: '#/components/schemas/Name' }
         replayVersion: { type: integer, minimum: 1 }
         engineVersion: { type: integer, minimum: 0 }
         capabilities:
@@ -441,11 +431,10 @@ components:
         - $ref: '#/components/schemas/Band'
     Result:
       type: object
-      required: [entryId, songHash, ruleset, rank, score, slots]
+      required: [entryId, songHash, rank, score, slots]
       properties:
         entryId: { $ref: '#/components/schemas/Name' }
         songHash: { $ref: '#/components/schemas/Hash' }
-        ruleset: { $ref: '#/components/schemas/Name' }
         rank: { type: integer, minimum: 1 }
         score: { $ref: '#/components/schemas/Points' }
         slots:
@@ -455,7 +444,6 @@ components:
       examples:
         - entryId: solo-1
           songHash: '0123456789abcdef0123456789abcdef01234567'
-          ruleset: official-default-v1
           rank: 1
           score: 98240
           slots:
@@ -476,7 +464,6 @@ components:
       examples:
         - entryId: band-1
           songHash: '0123456789abcdef0123456789abcdef01234567'
-          ruleset: official-default-v1
           rank: 1
           score: 207000
           expertReferenceScore: 200000
@@ -504,14 +491,12 @@ components:
       examples:
         - submissionId: attempt-1
           songHash: '0123456789abcdef0123456789abcdef01234567'
-          ruleset: official-default-v1
           outcome: rejected
           reasons: [score_or_stats_mismatch]
-      required: [submissionId, songHash, ruleset, outcome]
+      required: [submissionId, songHash, outcome]
       properties:
         submissionId: { $ref: '#/components/schemas/Name' }
         songHash: { $ref: '#/components/schemas/Hash' }
-        ruleset: { $ref: '#/components/schemas/Name' }
         outcome: { type: string, enum: [credited, rejected] }
         personalBest: { type: boolean }
         standing: { $ref: '#/components/schemas/Standing' }

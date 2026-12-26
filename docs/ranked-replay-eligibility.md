@@ -16,13 +16,13 @@ The [ranked test mode](local-pilot.md#test-ranked-submissions) assumes live comp
 
 The pilot uses the Default preset at normal speed with gameplay modifiers, bots and replay assistance off. It accepts ordinary pauses within YARG's rewind allowance, fixed calibration and either initial No Fail setting. A saved setting cannot prove it remained fixed throughout the song.
 
-Solo boards separate song, ruleset, gameplay mode, chart part, difficulty and effective vocal selection. For example, a keyboard player can play a guitar chart. Grouping by part alone would place that performance on a guitar player's board.
+Solo boards separate song, gameplay mode, chart part, difficulty and effective vocal selection. For example, a keyboard player can play a guitar chart. Grouping by part alone would place that performance on a guitar player's board.
 
 The [version proposal](versioning.md) excludes historical backfill. In the [June sample](history/eligibility-audit.md#evidence-from-local-runs), repeated analysis was stable even when it disagreed with the original score. Reserializing old inputs also gave them a newer format label.
 
 ## Band comparison
 
-Bands share one board per song and ruleset. Harder difficulties can earn more points. Two guitarists can play the same part, and adding a player can lower the band's ranking.
+Bands share one board per song. Harder difficulties can earn more points. Two guitarists can play the same part, and adding a player can lower the band's ranking.
 
 YARL divides the band's points, including shared bonuses, by the score of an all-Expert bot performance using the same lineup. The [matched experiment](../experiments/BandScoring/README.md#rerun-with-the-star-power-fixes) found less variation across lineups than the five-star target in all four scenarios. Human players can beat the reference with a different Star Power strategy, so percentages can exceed 100%. Fairness across instruments for human players remains an open question.
 
@@ -38,9 +38,9 @@ The pilot declines scores outside the game's signed 32-bit range. The [large-ban
 
 ## Offline play and ownership
 
-**Proposed client behavior.** People can play offline if they previously linked an account to the selected provider. At song start, capture the destination, ruleset, consent and accounts seeking credit. Link accounts to people so changing a loadout leaves a person's history intact. Only completing live play creates a queued submission. Save the replay and original scoring chart together when everyone has agreed to share them with that provider. Imported files remain available for analysis. Linking later cannot claim an earlier performance.
+**Proposed client behavior.** People can play offline if they previously linked an account to the selected provider. At song start, capture the destination, consent and accounts seeking credit. Link accounts to people so changing a loadout leaves a person's history intact. Only completing live play creates a queued submission. Save the replay and original scoring chart together when everyone has agreed to share them with that provider. Imported files remain available for analysis. Linking later cannot claim an earlier performance.
 
-**What the server enforces.** Every upload and retry authenticates every linked account. A final decision reserves the exact replay bytes at that provider across all rulesets, including after a rejection. A different key cannot claim the file. This prevents reuse of identical bytes without establishing who played first. See [retry behavior](provider-api.md#decisions-and-retries) for lost responses and renewed sessions.
+**What the server enforces.** Every upload and retry authenticates every linked account. A final decision reserves the exact replay bytes at that provider, including after a rejection. A different key cannot claim the file. This prevents reuse of identical bytes without establishing who played first. See [retry behavior](provider-api.md#decisions-and-retries) for lost responses and renewed sessions.
 
 ## Band attribution
 

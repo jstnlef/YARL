@@ -56,7 +56,6 @@ internal static class RankedSubmissionEndpoint
         SubmissionError.IdempotencyConflict => ApiProblems.Error(409, "idempotency_conflict"),
         SubmissionError.ReplayAlreadySubmitted => ApiProblems.Error(409, "replay_already_submitted"),
         SubmissionError.ScoreOutOfRange => ApiProblems.Error(422, "score_out_of_range"),
-        SubmissionError.RulesetChanged => ApiProblems.Error(409, "ruleset_changed"),
         SubmissionError.EligibilityUnresolved => ApiProblems.Error(422, "eligibility_unresolved"),
         SubmissionError => throw new ArgumentOutOfRangeException(nameof(outcome)),
         RejectionReason reason => ReplayProblems.Invalid(reason),
@@ -92,7 +91,7 @@ internal static class RankedSubmissionEndpoint
     {
         var fields = new HashSet<string>(StringComparer.Ordinal);
         AuthenticatedRoster? roster = null;
-        string? ruleset = null;
+        string? gameVersion = null;
         byte[]? digest = null;
         byte[]? chartDigest = null;
         while (await reader.ReadNextSectionAsync(token) is { } section)
@@ -128,11 +127,8 @@ internal static class RankedSubmissionEndpoint
                             return ApiProblems.Error(400, "invalid_form");
                     }
                     break;
-                case "ruleset":
-                    ruleset = Encoding.UTF8.GetString((await Field(section.Body, 1024, token)).Span);
-                    break;
                 case "gameVersion":
-                    await Field(section.Body, 1024, token);
+                    gameVersion = Encoding.UTF8.GetString((await Field(section.Body, 1024, token)).Span);
                     break;
                 case "replayFile":
                 case "scoringChart":
@@ -159,11 +155,11 @@ internal static class RankedSubmissionEndpoint
             }
         }
 
-        if (roster == null || string.IsNullOrWhiteSpace(ruleset) || digest == null || chartDigest == null)
+        if (roster == null || digest == null || chartDigest == null)
         {
             return ApiProblems.Error(400, "invalid_form");
         }
-        return new SubmissionIdentity(key, ruleset, digest, chartDigest, roster.Accounts);
+        return new SubmissionIdentity(key, digest, chartDigest, roster.Accounts) { GameVersion = gameVersion };
     }
 
     private static async Task<ReadOnlyMemory<byte>> Field(Stream stream, int limit, CancellationToken token)

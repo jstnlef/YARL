@@ -30,16 +30,16 @@ public sealed partial class ReplayVerificationTests
         var alice = server.Services.GetRequiredService<AccountStore>().Register("Alice", Guid.NewGuid().ToString())!;
         var status = await client.GetFromJsonAsync<ApiEnvelope<SongStatusResponse>>($"/songs/{song.Hash}/status", _token);
         var key = Guid.NewGuid();
-        using var wrong = SubmissionRequest.Create(status!.Data, key, Ruleset, Claims(alice), solo, changed);
+        using var wrong = SubmissionRequest.Create(status!.Data, key, Claims(alice), solo, changed);
         await AssertProblem(await client.SendAsync(wrong, _token), HttpStatusCode.BadRequest,
             "scoring_chart_mismatch", field: "scoringChart");
 
-        using var correct = SubmissionRequest.Create(status.Data, key, Ruleset, Claims(alice), solo, complete);
+        using var correct = SubmissionRequest.Create(status.Data, key, Claims(alice), solo, complete);
         await Receipt(await client.SendAsync(correct, _token), "credited");
-        using var conflict = SubmissionRequest.Create(status.Data, key, Ruleset, Claims(alice), solo, changed);
+        using var conflict = SubmissionRequest.Create(status.Data, key, Claims(alice), solo, changed);
         await AssertProblem(await client.SendAsync(conflict, _token), HttpStatusCode.Conflict, "idempotency_conflict");
 
-        using var second = SubmissionRequest.Create(status.Data, Guid.NewGuid(), Ruleset, Claims(alice, null), band, complete);
+        using var second = SubmissionRequest.Create(status.Data, Guid.NewGuid(), Claims(alice, null), band, complete);
         await Receipt(await client.SendAsync(second, _token), "credited");
     }
 }

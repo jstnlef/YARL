@@ -6,7 +6,7 @@
 
 YARG.Core `442015c7` covers Beginner wildcards, simultaneous five-lane drum hits, Big Rock Endings and native Pro Keys. All 178,060 sampled parts returned hashes. Across 702 groups with repeated BTracks, 3,048 bot performances agreed on scores and bonuses within each gameplay mode. The original two-song drum fill discrepancy disappeared on all 36 affected parts.
 
-The scan-chart alignment alone changed 173,501 hashes relative to Core `7deb832d`. Of these, 173,067 differed only in tempo data and 434 also changed guitar or bass tap flags. All 4,422 bot comparisons, including the repeated groups, preserved scores, bonuses, hits and misses. Human inputs at a tap boundary can still play differently. Compare releases under the same validator build and review ruleset changes separately.
+The scan-chart alignment alone changed 173,501 hashes relative to Core `7deb832d`. Of these, 173,067 differed only in tempo data and 434 also changed guitar or bass tap flags. All 4,422 bot comparisons, including the repeated groups, preserved scores, bonuses, hits and misses. Human inputs at a tap boundary can still play differently. Compare releases under the same validator build and review scoring changes separately.
 
 ## Original audit
 
@@ -58,6 +58,6 @@ For example, two Hard Pro Drums players earned 2,386,440 points on both charts. 
 
 ## Release policy
 
-Keep `ReplayInfo.SongChecksum` for chart lookup and retain the manifest, submitted scoring digest, validator build and ruleset used for verification. Keep the original chart and INI in the release archive. Use BTrack to help review changed releases. Require an explicit compatibility decision before carrying scores across revisions with uncertain coverage. A different BTrack can also merit review before resetting scores.
+Keep `ReplayInfo.SongChecksum` for chart lookup and retain the manifest, submitted scoring digest, validator and Core builds used for verification. Keep the original chart and INI in the release archive. Use BTrack to help review changed releases. Require an explicit compatibility decision before carrying scores across revisions with uncertain coverage. A different BTrack can also merit review before resetting scores.
 
 Distinguish unsupported parts explicitly because `GetLeaderboardHash` silently falls back to the song checksum. Include mode, source, difficulty and effective vocal selection in the comparison. For bands also compare the full Expert reference lineup, preserving duplicate slots, and verify shared bonuses.

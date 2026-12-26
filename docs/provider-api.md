@@ -8,7 +8,7 @@ For a read-only client, start with [discovery](#connect-to-a-provider), [standin
 
 Treat the configured base URL, including any path prefix, as one destination. Append the paths below relative to that base. Use HTTPS outside loopback development. Keep credentials and queued attempts scoped to that destination. Never forward credentials or replays across origins on redirect. Treat provider names, types and song metadata as display information. Identify a trusted destination by its configured URL, independently of what it calls itself.
 
-1. Fetch `GET /provider/info` without credentials. Require a successful v1 envelope with the declared capabilities and one active ruleset, replay version and engine version. Ignore additional response fields. Missing required fields or another API major make the provider incompatible. A timeout leaves its status unknown.
+1. Fetch `GET /provider/info` without credentials. Require a successful v1 envelope with the declared capabilities and the advertised replay and engine versions. Ignore additional response fields. Missing required fields or another API major make the provider incompatible. A timeout leaves its status unknown.
 2. Fetch `GET /songs/{songHash}/status` with the 40-digit hexadecimal replay song checksum. Accept either case. An unknown song returns a successful status response. A malformed hash fails with `invalid_song_hash`.
 3. Enable each action only when its gates pass. Refresh discovery and song status before a first upload. If a provider changes while an attempt is queued, keep the attempt with its original destination.
 
@@ -19,27 +19,27 @@ Treat the configured base URL, including any path prefix, as one destination. Ap
 | Browse bands | Also require `supportsBand`. |
 | Sign in or update a profile | `supportsAccounts`. Registration additionally needs `supportsAccountRegistration`. |
 | See my standings | Both read and account capabilities plus a valid session. |
-| Submit | Account and replay upload capabilities, matching [versions and ruleset](versioning.md), eligible song, `submissionAllowed`, permission to share the [scoring chart](#scoring-chart) and a valid session for each linked participant. Bands also require band support. |
+| Submit | Account and replay upload capabilities, eligible song, `submissionAllowed`, permission to share the [scoring chart](#scoring-chart) and a valid session for each linked participant. Bands also require band support. |
 
-In YARL, eligibility describes the active catalog. Upload availability can change independently of that catalog.
+Use the advertised versions for guidance. The server decides whether a new attempt qualifies under its [current policy](versioning.md), including when the client recorded it offline. In YARL, song eligibility describes the active catalog. Upload availability can change independently of that catalog.
 
 | Song status | What the client can show |
 | --- | --- |
 | `songEligible: false` | The provider has no board for this hash. YARL returns `not_in_official_catalog` even when uploads are paused. |
 | `songEligible: true`, `submissionAllowed: false` | The song meets the content policy. Show existing standings when reads are enabled. YARL reports `replay_upload_disabled` for submissions. |
-| `submissionAllowed: true` | The attempt, versions and accounts still need to qualify. |
+| `submissionAllowed: true` | The provider checks the attempt, versions and accounts at submission time. |
 
 ## Browse standings
 
-Use the active `ruleset` from discovery. These examples use the guitar fixture from the [local guide](local-pilot.md#browse-without-an-account). The last request requires a bearer token.
+These examples use the guitar fixture from the [local guide](local-pilot.md#browse-without-an-account). The last request requires a bearer token.
 
 ```http
-GET /leaderboards/song/8fb221dbbe1f3206663e695520ed1b988e0e2a89/solo?ruleset=official-default-v1&gameMode=FiveFretGuitar&instrument=FiveFretGuitar&difficulty=Expert
-GET /leaderboards/song/8fb221dbbe1f3206663e695520ed1b988e0e2a89/band?ruleset=official-default-v1
-GET /leaderboards/me/summary?ruleset=official-default-v1&songHash=8fb221dbbe1f3206663e695520ed1b988e0e2a89
+GET /leaderboards/song/8fb221dbbe1f3206663e695520ed1b988e0e2a89/solo?gameMode=FiveFretGuitar&instrument=FiveFretGuitar&difficulty=Expert
+GET /leaderboards/song/8fb221dbbe1f3206663e695520ed1b988e0e2a89/band
+GET /leaderboards/me/summary?songHash=8fb221dbbe1f3206663e695520ed1b988e0e2a89
 ```
 
-Use case-sensitive YARG names for the gameplay mode, chart part and difficulty. For vocal modes include the effective `vocalSelection` even when there is a single microphone. A cooperative vocal part occupies one scoring slot. An unsupported combination returns `invalid_board`. An unknown song or unavailable ruleset returns `board_not_found`. A supported board without scores returns an empty page.
+Use case-sensitive YARG names for the gameplay mode, chart part and difficulty. For vocal modes include the effective `vocalSelection` even when there is a single microphone. A cooperative vocal part occupies one scoring slot. An unsupported combination returns `invalid_board`. An unknown song returns `board_not_found`. A supported board without scores returns an empty page.
 
 Display ranks in provider order. YARL shows one best result per [competitor](../GLOSSARY.md#crediting-a-score). Equal scores share rank (1, 1, 3). The earlier entry wins a personal tie and appears first in a display tie. Solo scores use points. For [band standings](ranked-replay-eligibility.md#band-comparison), display `100 × score / expertReferenceScore` without a cap. Never re-rank rounded percentages. Preserve guest positions (`account: null`) and repeated parts.
 
@@ -49,7 +49,7 @@ Request 1–100 entries with `limit` (default 25). Pass the opaque `nextCursor` 
 
 Each YARL cursor lasts 15 minutes and is bound to the filters and, for personal reads, the signed-in account. Changing filters or restarting the server invalidates it. On `invalid_cursor` or `cursor_expired`, discard the partial sequence and start again.
 
-The personal summary lists the caller's best solo results and linked band standings, newest best first. Omit `songHash` for all active songs under the current ruleset. One account can appear in multiple bands on the same board.
+The personal summary lists the caller's best solo results and linked band standings, newest best first. Omit `songHash` for all active songs. One account can appear in multiple bands on the same board.
 
 ## Authenticate and submit
 
@@ -69,9 +69,9 @@ Sessions expire 30 days after issue. Signing in again leaves other sessions inta
 
 ### One request for solo and band play
 
-Under the [proposed offline workflow](ranked-replay-eligibility.md#offline-play-and-ownership), the game keeps the original destination, ruleset, ordered claims, replay and scoring chart together with one submission UUID.
+Under the [proposed offline workflow](ranked-replay-eligibility.md#offline-play-and-ownership), the game keeps the original destination, ordered claims, replay and scoring chart together with one submission UUID.
 
-At upload, resolve the current session for each linked account at that destination. Send one multipart `POST /submissions` with the UUID in `Idempotency-Key`. Include `replayFile` and `scoringChart` as two `application/octet-stream` parts, the `ruleset` and one `application/json` part named `participants`. Send participants first when practical so an invalid session can stop an upload early. The pilot accepts any part order, a replay up to 32 MiB, a scoring chart up to 16 MiB and up to 1 KiB each for the ruleset and optional `gameVersion`. The provider authenticates everyone through `participants`. Omit the `Authorization` header.
+At upload, resolve the current session for each linked account at that destination. Send one multipart `POST /submissions` with the UUID in `Idempotency-Key`. Include `replayFile` and `scoringChart` as two `application/octet-stream` parts and one `application/json` part named `participants`. Send participants first when practical so an invalid session can stop an upload early. The pilot accepts any part order, a replay up to 32 MiB, a scoring chart up to 16 MiB and up to 1 KiB for the optional `gameVersion`. The provider authenticates everyone through `participants`. Omit the `Authorization` header.
 
 Solo play sends a one-element array. For Alice, a guest and Bob in replay slot order, send the following array.
 
@@ -103,13 +103,13 @@ YARL looks up that checksum in the [release manifest](official-catalog.md). The 
 
 If Bob's session expires, the provider returns HTTP 401 with `code: session_expired`. The `errors` object identifies each affected slot by its zero-based position, for example `{"participants[2].token": ["session_expired"]}`. Hold the entire attempt until Bob signs in again. Retry with his new token in the same position. Never drop a linked participant, replace one with a guest or switch accounts. Stop on revoked consent.
 
-YARL authenticates every linked account on each retry. Reuse the original submission key. Changing the replay bytes, scoring chart bytes, ruleset or ordered account IDs (including guest positions) under that key returns `idempotency_conflict`. Renewed tokens, multipart boundaries and optional game version diagnostics can change.
+YARL authenticates every linked account on each retry. Reuse the original submission key. Changing the replay bytes, scoring chart bytes or ordered account IDs (including guest positions) under that key returns `idempotency_conflict`. Renewed tokens, multipart boundaries and optional game version diagnostics can change. YARL stores the original `gameVersion` for diagnostics and never uses it to decide eligibility.
 
-An identical retry returns its original decision even after a version cutoff. A provider can report `submission_in_progress` for a concurrent retry. Once YARL credits or rejects a recording, submitting identical bytes under another key returns HTTP 409 `replay_already_submitted` across all accounts and rulesets.
+An identical retry returns its original decision even after a version cutoff or [score retirement](versioning.md#retiring-scores). A provider can report `submission_in_progress` for a concurrent retry. Once YARL credits or rejects a recording, submitting identical bytes under another key returns HTTP 409 `replay_already_submitted` across all accounts.
 
-A final HTTP 200 decision has `outcome` equal to `credited` or `rejected`. A credit returns whether the attempt set a new best and the competitor's standing at decision time. When `personalBest` is false, the standing describes the earlier best. Rank, points and slot ownership stay fixed on retry. Display names reflect the current profiles. For current rank, read the board again. Retain the ordered decision history so both retries and paginated reads can reconstruct earlier standings. Any future removal policy needs to account for both uses.
+A final HTTP 200 decision has `outcome` equal to `credited` or `rejected`. A credit returns whether the attempt set a new best and the competitor's standing at decision time. When `personalBest` is false, the standing describes the earlier best. Rank, points and slot ownership stay fixed on retry. Display names reflect the current profiles. For current rank, read the board again. Keep the ordered decision history so authenticated retries can reconstruct the original standing.
 
-A failed attempt to verify a new submission creates no decision. A stale ruleset returns `ruleset_changed`. A roster length that disagrees with the decoded replay returns `invalid_claims` before simulation. An unresolved assessment, such as a missing Expert chart for a band, returns `eligibility_unresolved`. An internal failure computing that reference returns `reference_failed`. A completed assessment that fails competition rules returns `rejected` with stable reasons such as `score_or_stats_mismatch`. Only `credited` results qualify for standings.
+A failed attempt to verify a new submission creates no decision. A roster length that disagrees with the decoded replay returns `invalid_claims` before simulation. An unresolved assessment, such as a missing Expert chart for a band, returns `eligibility_unresolved`. An internal failure computing that reference returns `reference_failed`. A completed assessment that fails competition rules returns `rejected` with stable reasons such as `score_or_stats_mismatch`. Current standings include only active credits.
 
 YARL returns `verification_limit` when the deadline or working set watchdog stops a worker, or when the worker reports managed heap exhaustion. An abrupt exit without a known cause returns `verification_failed`. Both leave the attempt undecided. If the upload limit is full, YARL returns `rate_limited` before reading the body. If both workers are occupied, it returns `provider_unavailable` for requests that need simulation. An authenticated retry of an existing decision needs no worker.
 
@@ -123,7 +123,7 @@ A successful JSON response uses `{"success": true, "data": ...}`. Application er
 | 401 | `invalid_credentials`, `session_expired` | Authenticate the original accounts again. |
 | 403 | `https_required`, `consent_revoked`, `invalid_claims`, `local_analysis_only`, `local_pilot_only`, `replay_upload_disabled` | Stop. Refresh availability before offering submission again. |
 | 404 | `board_not_found` | Show an unavailable board. |
-| 409 | `idempotency_conflict`, `replay_already_submitted`, `ruleset_changed`, `cursor_expired`, `username_taken` | Resolve the conflict. Never silently change a queued attempt. |
+| 409 | `idempotency_conflict`, `replay_already_submitted`, `cursor_expired`, `username_taken` | Resolve the conflict. Never silently change a queued attempt. |
 | 413 / 415 | `request_too_large`, `replay_too_large`, `scoring_chart_too_large`, `submission_too_large`, `multipart_required` | Respect the size limit and multipart format. |
 | 422 | `scoring_chart_required` | Refresh song status. Only prepare a new upload after the provider confirms the missing requirement and no decision. |
 | 422 | `eligibility_unresolved`, `score_out_of_range`, `verification_limit` | Keep the attempt local. No ranked decision was recorded. |

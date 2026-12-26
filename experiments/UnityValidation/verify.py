@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
-POLICY = {"ruleset": "official-default-v1", "replayVersion": 22, "engineVersion": 10}
+POLICY = {"replayVersion": 22, "engineVersion": 10}
 CASES = ["solo", "band", "paused", "excessive-pauses", "calibrated-expired",
          "calibrated", "mixed-calibration", "mixed-expired", "instruments",
          "keys", "keys-miss", "pro-keys", "vocals", "harmonies", "harm2", "ensemble", "ensemble-expert"]

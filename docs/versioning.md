@@ -1,8 +1,6 @@
 # Proposed leaderboard version policy
 
-The local pilot accepts **replay 22, engine 10 and scoring chart v1** under `official-default-v1`. The ruleset name identifies a scoring policy in this prototype.
-
-**Proposed policy.** Accept one version pair at a time, with a hard cutoff for new submissions and no historical backfill. Keep scores together while performances remain comparable. The team still needs to review how a cutoff affects attempts completed offline before an upgrade.
+The local pilot accepts **replay 22, engine 10 and scoring chart v1**. YARL evaluates new uploads under the policy in effect when they arrive, including performances queued offline. A version cutoff applies to new uploads only. Existing scores stay ranked unless a release explicitly retires them. The pilot excludes historical backfill.
 
 ## Deciding what to change
 
@@ -11,12 +9,12 @@ The local pilot accepts **replay 22, engine 10 and scoring chart v1** under `off
 | HTTP contract | Keep additive fields in API v1. Reserve a new API major for a change that would break an existing client. Clients can still browse when their replay version is unsupported. |
 | Scoring chart format | Provider API v1 requires ScoringChartIO v1. Regenerate the manifest if the canonical bytes change. A new encoding needs an explicit client and provider rollout. |
 | Replay format or engine version | Review the pair together before deployment. A serialization change alone can leave standings intact. A reader that understands an old file does not establish that its score is comparable. |
-| Validator or Core build | Record both builds for each assessment. Keep the ruleset for changes that preserve eligibility, points and references. Review scoring changes even when the engine number stays fixed. |
-| Scoring or competition rules | Start a new ruleset when a change makes performances incomparable. Examples include a new multiplier, a materially different Expert bot strategy or a newly permitted scoring modifier. Preserve the previous board and its original results. A new ruleset does not reopen a replay that already has a final decision. |
+| Validator or Core build | Record both builds for each assessment. Review scoring changes even when the engine number stays fixed. |
+| Scoring or competition rules | Retire only performances that become incomparable. Consider changes to eligibility, shared bonuses and the Expert reference as well as individual scores. |
 | Catalog release | Keep the exact manifest and song hash used for verification. Review affected parts individually. An unrelated release edit leaves other standings alone. |
 | BTrack encoding or interpretation | Compare both releases with the same Core build. Regenerate both sets of fingerprints after an encoding change. A new fingerprint alone cannot justify resetting a board. |
 
-Use the song and competition rules to group performances. Keep transport versions, build identifiers and manifest digests out of board keys. A song-specific revision that changes scoring needs a separate comparison decision for that song. Leave carryover pending if the evidence is inconclusive.
+Keep transport versions, build identifiers and manifest digests out of board keys. A song-specific revision that changes scoring needs a separate comparison decision for that song. Leave carryover pending if the evidence is inconclusive.
 
 ## Review before a rollout
 
@@ -27,10 +25,26 @@ Use the song and competition rules to group performances. Keep transport version
 
 The game build is useful diagnostic information when supplied by a client. Standard replays do not establish that build, who played, or when an account first became eligible. Keep those questions separate from version acceptance.
 
+## Retiring scores
+
+Apply a reviewed SQL update with the service stopped during deployment. Restarting invalidates old page cursors. Back up the database and preview the affected IDs before applying the update. Limit the selection to the affected releases, songs or parts as needed.
+
+For example, if a change affects **all previous vocal scores**, retire each solo or band performance that included a vocal slot, including guests. Guitar-only performances remain ranked. A band with an earlier, unaffected best can return to that result.
+
+```sql
+UPDATE submissions
+SET retired_after_id = (SELECT max(id) FROM submissions),
+    retired_at = CURRENT_TIMESTAMP, retirement_reason = 'Vocal scoring changed'
+WHERE rejection IS NULL AND retired_after_id IS NULL
+    AND id IN (SELECT submission_id FROM submission_slots WHERE vocal_selection IS NOT NULL);
+```
+
+The last submission ID before deployment preserves the original ranks on retries, even for decisions made in the same second. Retired scores stay in history and their replay bytes remain reserved. Review the new upload policy separately. If older performances must be excluded, the server needs a reliable way to distinguish them, such as a new engine version for an incompatible scoring change.
+
 ## Offline attempts and retries
 
 These rules apply when ranked credit is enabled. The loopback pilot exercises them with trusted test recordings only.
 
-- Before a first upload, compare the destination's advertised pair and ruleset with the attempt. Recheck at receipt. A compatible header alone cannot authorize a submission. Respect the provider's upload availability and the [original account claims](ranked-replay-eligibility.md#offline-play-and-ownership).
-- If a queued attempt misses a cutoff, keep it local and explain the incompatibility. Never rewrite its header, redirect it to another provider or silently enter it under a new ruleset.
+- Keep the original recording and scoring chart together. Respect the destination’s upload availability and [original account claims](ranked-replay-eligibility.md#offline-play-and-ownership). The server checks the versions in the replay before simulation.
+- If a queued attempt misses a cutoff, keep it local and explain the incompatibility. Never rewrite its header or redirect it to another provider.
 - For an authenticated retry of a completed submission, return the stored decision before applying today's version gate. Require identical request identity, replay bytes, scoring chart bytes and claims. A lost response during deployment must not change a credited result.

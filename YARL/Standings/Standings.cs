@@ -11,15 +11,14 @@ namespace YARL.Standings;
 internal sealed class SubmissionIdentity
 {
     public Guid Key { get; }
-    public string Ruleset { get; }
+    public string? GameVersion { get; init; }
     public string ReplaySha256 { get; }
     public string ScoringChartSha256 { get; }
     public ImmutableArray<string?> Accounts { get; }
 
-    public SubmissionIdentity(Guid key, string ruleset, ReadOnlySpan<byte> replaySha256,
+    public SubmissionIdentity(Guid key, ReadOnlySpan<byte> replaySha256,
         ReadOnlySpan<byte> scoringChartSha256, params ImmutableArray<string?> accounts)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ruleset);
         if (key == Guid.Empty || replaySha256.Length != SHA256.HashSizeInBytes ||
             scoringChartSha256.Length != SHA256.HashSizeInBytes || !ValidRoster(accounts))
         {
@@ -27,7 +26,6 @@ internal sealed class SubmissionIdentity
         }
 
         Key = key;
-        Ruleset = ruleset;
         ReplaySha256 = Convert.ToHexStringLower(replaySha256);
         ScoringChartSha256 = Convert.ToHexStringLower(scoringChartSha256);
         Accounts = accounts;
@@ -57,14 +55,14 @@ internal sealed class SubmissionConflictException() : Exception("Submission key 
 internal readonly record struct Part(GameMode Mode, Instrument Instrument, Difficulty Difficulty,
     VocalChartSelection? VocalSelection = null);
 
-internal readonly record struct Board(SongHash Song, string Ruleset, Part? Solo = null)
+internal readonly record struct Board(SongHash Song, Part? Solo = null)
 {
     public static Board From(PerformanceAssessment assessment)
     {
         Part? solo = assessment.Players is [var player]
             ? new(player.GameMode, player.Instrument, player.Difficulty, player.VocalSelection)
             : null;
-        return new(assessment.SongHash, assessment.Validator.Ruleset, solo);
+        return new(assessment.SongHash, solo);
     }
 }
 
@@ -77,6 +75,6 @@ internal sealed record SubmissionDecision(long SubmissionId, Board Board, Standi
     public bool PersonalBest => Standing?.EntryId == SubmissionId;
 }
 
-internal readonly record struct PersonalBoards(string AccountId, string Ruleset, SongHash? Song, bool IncludeBands);
+internal readonly record struct PersonalBoards(string AccountId, SongHash? Song, bool IncludeBands);
 internal sealed record PageCursor<T>(T Filter, long ThroughId, int Offset);
 internal sealed record StandingsPage<T>(Standing[] Entries, PageCursor<T>? Next);

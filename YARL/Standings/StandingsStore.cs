@@ -25,7 +25,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         using var db = database.Open();
         AppendIfNew(db, request, assessment);
 
-        // History is append-only. The assigned ID fixes the original result even if a
+        // The assigned ID fixes the original result even if a
         // concurrent writer has already changed the board by the time we read it.
         return Find(db, request)!;
     }
@@ -50,12 +50,11 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
     private static void Validate(SubmissionIdentity request, PerformanceAssessment assessment)
     {
         if (assessment.CatalogManifestSha256 is null ||
-            assessment.Validator.Ruleset != request.Ruleset ||
             assessment.ReplayVersion != assessment.Validator.ReplayVersion ||
             assessment.EngineVersion != assessment.Validator.EngineVersion ||
             assessment.Players.Length != request.Accounts.Length)
         {
-            throw new ArgumentException("Assessment must match the submitted roster, ruleset and trusted catalog.");
+            throw new ArgumentException("Assessment must match the submitted roster, supported versions and trusted catalog.");
         }
 
         for (var i = 0; i < assessment.Players.Length; i++)
@@ -97,9 +96,9 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
             DatabaseJsonContext.Default.StringArray);
         var reasons = assessment.ReplayEligibility.Reasons;
         command.CommandText = """
-            INSERT INTO submissions (request_key, replay_sha256, scoring_chart_sha256, song_hash, ruleset, division, competitor,
+            INSERT INTO submissions (request_key, replay_sha256, scoring_chart_sha256, song_hash, game_version, division, competitor,
                 score, reference, rejection, manifest_sha256, replay_version, engine_version, validator_build, core_build)
-            VALUES ($key, $digest, $chart, $song, $ruleset, $division, $competitor, $score, $reference, $rejection,
+            VALUES ($key, $digest, $chart, $song, $game, $division, $competitor, $score, $reference, $rejection,
                 $manifest, $replay, $engine, $validator, $core)
             ON CONFLICT(replay_sha256) DO NOTHING
             RETURNING id
@@ -108,7 +107,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         parameters.AddWithValue("$digest", request.ReplaySha256);
         parameters.AddWithValue("$chart", request.ScoringChartSha256);
         parameters.AddWithValue("$song", board.Song.Value);
-        parameters.AddWithValue("$ruleset", board.Ruleset);
+        parameters.AddWithValue("$game", (object?) request.GameVersion ?? DBNull.Value);
         parameters.AddWithValue("$division", Division(board));
         parameters.AddWithValue("$competitor", competitor);
         parameters.AddWithValue("$score", assessment.CalculatedBandScore);
@@ -150,7 +149,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
     {
         using var command = db.CreateCommand();
         command.CommandText = """
-            SELECT id, replay_sha256, ruleset, song_hash, competitor, rejection, scoring_chart_sha256
+            SELECT id, replay_sha256, scoring_chart_sha256, song_hash, competitor, rejection
             FROM submissions WHERE request_key = $key
             """;
         command.Parameters.AddWithValue("$key", request.Key);
@@ -172,8 +171,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         }
 
         var id = row.GetInt64(0);
-        if (row.GetString(1) != request.ReplaySha256 || row.GetString(2) != request.Ruleset ||
-            row.GetString(6) != request.ScoringChartSha256)
+        if (row.GetString(1) != request.ReplaySha256 || row.GetString(2) != request.ScoringChartSha256)
         {
             throw new SubmissionConflictException();
         }
@@ -187,13 +185,13 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         {
             throw new SubmissionConflictException();
         }
-        var board = new Board(song, request.Ruleset, slots.Length == 1 ? slots[0].Part : null);
+        var board = new Board(song, slots.Length == 1 ? slots[0].Part : null);
         if (rejection != null)
         {
             return new(id, board, null, JsonSerializer.Deserialize(rejection, DatabaseJsonContext.Default.EligibilityReasonArray)!);
         }
 
-        var (best, rank) = Ranking.ForCompetitor(History(db, board, id), competitor);
+        var (best, rank) = Ranking.ForCompetitor(History(db, board, id, receipt: true), competitor);
         var bestSlots = best.Id == id ? slots : ReadSlots(db, [best.Id])[best.Id];
         return new(id, board, new Standing(best.Id, board, rank, best.Score, best.Reference, bestSlots), []);
     }
@@ -241,11 +239,10 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
                    p.mode, p.instrument, p.difficulty, p.vocal_selection
             FROM submission_slots p JOIN submissions s ON s.id = p.submission_id
             WHERE p.account_id = $account AND p.submission_id <= $through
-              AND s.ruleset = $ruleset AND s.rejection IS NULL
+              AND s.rejection IS NULL AND s.retired_after_id IS NULL
             """;
         command.Parameters.AddWithValue("$account", filter.AccountId);
         command.Parameters.AddWithValue("$through", through);
-        command.Parameters.AddWithValue("$ruleset", filter.Ruleset);
         if (filter.Song is { } song)
         {
             command.CommandText += " AND s.song_hash = $song";
@@ -261,7 +258,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
             {
                 var result = new Result(rows.GetInt64(0), rows.GetString(2), rows.GetInt64(3),
                     rows.IsDBNull(4) ? null : rows.GetInt64(4));
-                var board = new Board(new SongHash(rows.GetString(1)), filter.Ruleset,
+                var board = new Board(new SongHash(rows.GetString(1)),
                     result.Reference == null ? ReadPart(rows, 5) : null);
                 var key = (board, result.Competitor);
                 if (!bests.TryGetValue(key, out var previous) || Ranking.Compare(result, previous) < 0)
@@ -306,16 +303,19 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
 
     internal const string HistorySql = """
         SELECT id, competitor, score, reference FROM submissions
-        WHERE song_hash = $song AND ruleset = $ruleset AND division = $division
+        WHERE song_hash = $song AND division = $division
             AND rejection IS NULL AND id <= $through
+            AND (retired_after_id IS NULL OR retired_after_id >= $receipt)
         """;
 
-    private static IEnumerable<Result> History(SqliteConnection db, Board board, long through)
+    private static IEnumerable<Result> History(SqliteConnection db, Board board, long through, bool receipt = false)
     {
         using var command = db.CreateCommand();
         command.CommandText = HistorySql;
+        // A receipt includes scores still active when that submission was decided.
+        // Live boards pass NULL, excluding all retired scores even before the next upload.
+        command.Parameters.AddWithValue("$receipt", receipt ? through : DBNull.Value);
         command.Parameters.AddWithValue("$song", board.Song.Value);
-        command.Parameters.AddWithValue("$ruleset", board.Ruleset);
         command.Parameters.AddWithValue("$division", Division(board));
         command.Parameters.AddWithValue("$through", through);
         using var rows = command.ExecuteReader();

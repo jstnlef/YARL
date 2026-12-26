@@ -2,7 +2,7 @@
 
 Unity and a native YARL build agreed on all 17 synthetic performances. These tests establish score reproduction for the cases below. They leave completion, consent and ownership unresolved.
 
-The baseline is YARL `b3a7dc8` with YARG.Core `4abed90d`. Both matter when comparing future results. Several scoring corrections landed under the same engine version. Keep the validator build and ruleset revision with any published result so a change in the denominator can be explained later.
+The baseline is YARL `b3a7dc8` with YARG.Core `4abed90d`. Both matter when comparing future results. Several scoring corrections landed under the same engine version. Keep the validator and Core builds with any published result so a change in the denominator can be explained later.
 
 ## What we measured
 

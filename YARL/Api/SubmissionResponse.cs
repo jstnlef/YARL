@@ -5,7 +5,7 @@ using YARL.Standings;
 
 namespace YARL.Api;
 
-internal sealed record SubmissionResponse(string SubmissionId, string SongHash, string Ruleset, string Outcome)
+internal sealed record SubmissionResponse(string SubmissionId, string SongHash, string Outcome)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Reasons { get; init; }
@@ -22,14 +22,14 @@ internal sealed record SubmissionResponse(string SubmissionId, string SongHash, 
         var board = decision.Board;
         if (decision.Standing is not { } standing)
         {
-            return new(id, board.Song.Value, board.Ruleset, "rejected")
+            return new(id, board.Song.Value, "rejected")
             {
                 Reasons = decision.Reasons.Select(ReplayVerification.Code).ToArray()
             };
         }
 
         var players = accounts.Lookup(standing.Slots.Select(s => s.AccountId).OfType<string>());
-        return new(id, board.Song.Value, board.Ruleset, "credited")
+        return new(id, board.Song.Value, "credited")
         {
             PersonalBest = decision.PersonalBest,
             Standing = StandingResponse.From(standing, players)
@@ -37,13 +37,13 @@ internal sealed record SubmissionResponse(string SubmissionId, string SongHash, 
     }
 }
 
-internal sealed record StandingResponse(string EntryId, string SongHash, string Ruleset, int Rank, long Score,
+internal sealed record StandingResponse(string EntryId, string SongHash, int Rank, long Score,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ExpertReferenceScore,
     SlotResponse[] Slots)
 {
     public static StandingResponse From(Standing standing, IReadOnlyDictionary<string, Account> players) =>
         new(standing.EntryId.ToString(CultureInfo.InvariantCulture), standing.Board.Song.Value,
-            standing.Board.Ruleset, standing.Rank, standing.Score, standing.ExpertReferenceScore,
+            standing.Rank, standing.Score, standing.ExpertReferenceScore,
             standing.Slots.Select(s => new SlotResponse(s.Part.Mode.ToString(), s.Part.Instrument.ToString(),
                 s.Part.Difficulty.ToString(), s.Part.VocalSelection?.ToString(),
                 s.AccountId is { } id ? players[id] : null)).ToArray());

@@ -7,6 +7,5 @@ public sealed record ProviderInfoResponse(
     string ProviderType,
     string ApiVersion,
     ProviderCapabilities Capabilities,
-    string Ruleset,
     int ReplayVersion,
     int EngineVersion);

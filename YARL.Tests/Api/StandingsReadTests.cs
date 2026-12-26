@@ -18,10 +18,9 @@ namespace YARL.Tests.Api;
 public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<TestApiFactory>, IDisposable
 {
     private const string Song = TestApiFactory.KnownSongHash;
-    private const string Ruleset = "official-default-v1";
-    private const string Solo = $"/leaderboards/song/{Song}/solo?ruleset={Ruleset}&gameMode=FiveFretGuitar&instrument=FiveFretBass&difficulty=Expert";
-    private const string Band = $"/leaderboards/song/{Song}/band?ruleset={Ruleset}";
-    private const string Summary = $"/leaderboards/me/summary?ruleset={Ruleset}";
+    private const string Solo = $"/leaderboards/song/{Song}/solo?gameMode=FiveFretGuitar&instrument=FiveFretBass&difficulty=Expert";
+    private const string Band = $"/leaderboards/song/{Song}/band";
+    private const string Summary = "/leaderboards/me/summary";
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
     private readonly Clock _clock = new();
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -52,7 +51,7 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
             GameMode.FiveFretGuitar, Difficulty.Expert, score, score, 0, 0, true, null)).ToArray();
         var total = score * slots.Length;
         ExpertReference reference = slots.Length > 1 ? new ExpertScore(500) : new NotApplicable();
-        var request = new SubmissionIdentity(Guid.NewGuid(), Ruleset, RandomNumberGenerator.GetBytes(32), new byte[32],
+        var request = new SubmissionIdentity(Guid.NewGuid(), RandomNumberGenerator.GetBytes(32), new byte[32],
             [.. slots.Select(s => s?.Account.AccountId)]);
         store.Record(request, new(new SongHash(Song), new string('a', 64), validator.ReplayVersion,
             validator.EngineVersion, validator, true, total, total, 0, reference, players,
@@ -108,7 +107,6 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
         Assert.Empty((await Read(client, Solo.Replace("FiveFretGuitar", "ProKeys"))).Entries);
         await Error(client, Band.Replace(Song, "bad"), 400, "invalid_song_hash");
         await Error(client, Band.Replace(Song, TestApiFactory.UnknownSongHash), 404, "board_not_found");
-        await Error(client, Solo.Replace(Ruleset, "old"), 404, "board_not_found");
         await Error(client, Solo + "&cursor=invalid", 400, "invalid_cursor");
     }
 
@@ -132,8 +130,8 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
 
         using var original = SignedIn(server);
         Assert.Equal(2, (await Read(original, Summary)).Entries.Length);
-        await Error(original, Summary + "&songHash=bad", 400, "invalid_song_hash");
-        await Error(original, Summary + "&songHash=" + TestApiFactory.UnknownSongHash, 404, "board_not_found");
+        await Error(original, Summary + "?songHash=bad", 400, "invalid_song_hash");
+        await Error(original, Summary + "?songHash=" + TestApiFactory.UnknownSongHash, 404, "board_not_found");
 
         using var solo = Provider(band: false);
         using var soloClient = SignedIn(solo);
@@ -143,7 +141,7 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
             services.PostConfigure<OfficialSongCatalogOptions>(options => options.Songs.Clear())));
         using var after = SignedIn(removed);
         Assert.Empty((await Read(after, Summary)).Entries);
-        await Error(after, Summary + "&songHash=" + Song, 404, "board_not_found");
+        await Error(after, Summary + "?songHash=" + Song, 404, "board_not_found");
     }
 
     [Fact]
@@ -168,21 +166,21 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
         Assert.Null(last.NextCursor);
         Assert.Equal(200, Assert.Single(last.Entries).Score);
         Assert.Equal(2, last.Entries[0].Rank);
-        await Error(client, Band + next, 400, "invalid_cursor");
+        await Error(client, Band + "?cursor=" + first.NextCursor, 400, "invalid_cursor");
         var band = await Read(client, Band);
         Assert.Equal(630, band.Entries[0].Score);
         Assert.Equal(500, band.Entries[0].ExpertReferenceScore);
         Assert.Null(band.Entries[0].Slots[1].Account);
         await Error(client, Summary, 401, "session_expired");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.Token);
-        var personal = await Read(client, Summary + "&limit=1");
+        var personal = await Read(client, Summary + "?limit=1");
         Assert.Equal(240, Assert.Single(personal.Entries).Score);
-        var more = "&cursor=" + personal.NextCursor;
+        var more = "?cursor=" + personal.NextCursor;
         Assert.Equal([630L, 300L], (await Read(client, Summary + more)).Entries.Select(x => x.Score));
         await Error(client, Summary + more + "&songHash=" + Song, 400, "invalid_cursor");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bob.Token);
         await Error(client, Summary + more, 400, "invalid_cursor");
-        Assert.Equal([400L, 630L], (await Read(client, Summary + "&songHash=" + Song)).Entries.Select(x => x.Score));
+        Assert.Equal([400L, 630L], (await Read(client, Summary + "?songHash=" + Song)).Entries.Select(x => x.Score));
         _clock.Now = _clock.Now.AddMinutes(16);
         await Error(client, Solo + next, 409, "cursor_expired");
         accounts.Logout(bob.Token);

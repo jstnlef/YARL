@@ -21,7 +21,6 @@ public sealed partial class ReplayVerificationTests
 {
     private const string RankedFlag = "Leaderboards:Provider:Capabilities:SupportsReplayUpload";
     private const string AccountsFlag = "Leaderboards:Provider:Capabilities:SupportsAccounts";
-    private const string Ruleset = "official-default-v1";
     private string Release => Path.Combine(_root.FullName, "release");
 
     private WebApplicationFactory<Program> RankedProvider()
@@ -41,7 +40,7 @@ public sealed partial class ReplayVerificationTests
     }
 
     private async Task<HttpResponseMessage> Submit(HttpClient client, Guid key, byte[] bytes, byte[] claims,
-        string ruleset = Ruleset, bool fileFirst = false, Action<MultipartFormDataContent>? change = null,
+        bool fileFirst = false, Action<MultipartFormDataContent>? change = null,
         bool omitChart = false)
     {
         using var form = new MultipartFormDataContent();
@@ -60,7 +59,6 @@ public sealed partial class ReplayVerificationTests
         var participants = new ByteArrayContent(claims);
         participants.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         form.Add(participants, "participants");
-        form.Add(new StringContent(ruleset), "ruleset");
         if (!fileFirst)
         {
             form.Add(file, "replayFile", "attempt.replay");
@@ -78,7 +76,6 @@ public sealed partial class ReplayVerificationTests
         Assert.True(json.GetProperty("success").GetBoolean());
         var data = json.GetProperty("data");
         Assert.Equal(outcome, data.GetProperty("outcome").GetString());
-        Assert.Equal(Ruleset, data.GetProperty("ruleset").GetString());
         return data;
     }
 
@@ -96,7 +93,7 @@ public sealed partial class ReplayVerificationTests
         var bob = accounts.Register("Bob", password)!;
         var key = Guid.NewGuid();
         var hash = song.Hash.ToString().ToLowerInvariant();
-        var board = new Board(new SongHash(hash), Ruleset);
+        var board = new Board(new SongHash(hash));
 
         var provider = await client.GetFromJsonAsync<ApiEnvelope<ProviderInfoResponse>>("/provider/info", _token);
         Assert.True(provider!.Data.Capabilities.SupportsReplayUpload);
@@ -110,7 +107,6 @@ public sealed partial class ReplayVerificationTests
         Assert.Equal(hash, data.GetProperty("songHash").GetString());
         var standing = data.GetProperty("standing");
         Assert.Equal(hash, standing.GetProperty("songHash").GetString());
-        Assert.Equal(Ruleset, standing.GetProperty("ruleset").GetString());
         Assert.Equal(_liveScore, standing.GetProperty("score").GetInt64());
         Assert.True(standing.GetProperty("expertReferenceScore").GetInt64() > 0);
         var slots = standing.GetProperty("slots");
@@ -140,8 +136,7 @@ public sealed partial class ReplayVerificationTests
         {
             await Submit(client, key, bytes, Claims(alice, renewed, null)),
             await Submit(client, key, bytes, Claims(alice, null, null)),
-            await Submit(client, key, [1], Claims(alice, null, renewed)),
-            await Submit(client, key, bytes, Claims(alice, null, renewed), "next")
+            await Submit(client, key, [1], Claims(alice, null, renewed))
         })
         {
             await AssertProblem(response, HttpStatusCode.Conflict, "idempotency_conflict");
@@ -152,7 +147,7 @@ public sealed partial class ReplayVerificationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SoloDecisionsSurviveRulesetChangeWithoutReverification(bool rejected)
+    public async Task SoloDecisionsSurviveValidatorChangeWithoutReverification(bool rejected)
     {
         var song = CreateSong();
         var bytes = CreateReplay(song, 1, rejected);
@@ -161,7 +156,8 @@ public sealed partial class ReplayVerificationTests
         var alice = server.Services.GetRequiredService<AccountStore>().Register("Alice", Guid.NewGuid().ToString())!;
         var key = Guid.NewGuid();
         var outcome = rejected ? "rejected" : "credited";
-        var data = await Receipt(await Submit(client, key, bytes, Claims(alice), fileFirst: true), outcome);
+        var data = await Receipt(await Submit(client, key, bytes, Claims(alice), fileFirst: true,
+            change: form => form.Add(new StringContent("original-build"), "gameVersion")), outcome);
         Assert.Equal(song.Hash.ToString().ToLowerInvariant(), data.GetProperty("songHash").GetString());
         if (rejected)
         {
@@ -178,13 +174,18 @@ public sealed partial class ReplayVerificationTests
         }
 
         using var updated = server.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
-            services.AddSingleton(ValidatorVersion.ForCurrentBuild() with { Ruleset = "next" })));
+            services.AddSingleton(ValidatorVersion.ForCurrentBuild() with { EngineVersion = 999 })));
         using var other = updated.CreateClient();
-        var retry = await Receipt(await Submit(other, key, bytes, Claims(alice)), outcome);
+        var retry = await Receipt(await Submit(other, key, bytes, Claims(alice),
+            change: form => form.Add(new StringContent("new-build"), "gameVersion")), outcome);
         Assert.True(JsonElement.DeepEquals(data, retry));
-        await AssertProblem(await Submit(other, Guid.NewGuid(), bytes, Claims(alice), "next"),
+        using var db = updated.Services.GetRequiredService<LeaderboardDatabase>().Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT game_version FROM submissions WHERE request_key = $key";
+        command.Parameters.AddWithValue("$key", key);
+        Assert.Equal("original-build", command.ExecuteScalar());
+        await AssertProblem(await Submit(other, Guid.NewGuid(), bytes, Claims(alice)),
             HttpStatusCode.Conflict, "replay_already_submitted");
-        await AssertProblem(await Submit(other, Guid.NewGuid(), [1], Claims(alice)), HttpStatusCode.Conflict, "ruleset_changed");
     }
 
     [Fact]
@@ -222,6 +223,8 @@ public sealed partial class ReplayVerificationTests
             await Submit(client, key, bytes, claims, omitChart: true, change: form =>
                 form.Add(new StringContent("wrong type"), "scoringChart")),
             await Submit(client, key, bytes, new byte[16385]),
+            await Submit(client, key, bytes, claims, change: form =>
+                form.Add(new StringContent(new string('x', 1025)), "gameVersion")),
             await Submit(client, key, bytes, claims, change: form => form.Add(new StringContent("[]"), "participants")),
             await Submit(client, key, bytes, claims, change: form => form.Add(new StringContent("x"), "extra"))
         })

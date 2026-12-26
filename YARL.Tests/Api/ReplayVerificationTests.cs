@@ -98,7 +98,6 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         Assert.True(result.CalculatedBandScore > 0);
         Assert.Equal(!swapPoints, result.ScoreVerified);
         Assert.All(result.Players, player => Assert.Equal(!swapPoints, player.StatsMatch));
-        Assert.Equal("official-default-v1", result.Ruleset);
         Assert.Equal(swapPoints ? "ineligible" : "eligible", result.ReplayEligibility);
         Assert.Equal(swapPoints ? "ineligible" : "indeterminate", result.Eligibility);
         Assert.Contains("session_history_unavailable", result.Reasons);
@@ -373,7 +372,6 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         Assert.True(result.ScoreVerified);
         Assert.Equal(entry.SongHash, result.SongHash);
         Assert.Equal(ManifestDigest(output), result.CatalogManifestSha256);
-        Assert.Equal(provider.Data.Ruleset, result.Ruleset);
         Assert.Equal(provider.Data.ReplayVersion, result.ReplayVersion);
         Assert.Equal(provider.Data.EngineVersion, result.EngineVersion);
         Assert.Equal(provider.Data.EngineVersion, result.ValidatorEngineVersion);
@@ -408,7 +406,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         var board = Board.From(assessment);
         Assert.Empty(store.ReadBoard(board).Entries);
 
-        var request = new SubmissionIdentity(Guid.NewGuid(), board.Ruleset, SHA256.HashData(bytes), SHA256.HashData(_scoringChart), "Alice", null);
+        var request = new SubmissionIdentity(Guid.NewGuid(), SHA256.HashData(bytes), SHA256.HashData(_scoringChart), "Alice", null);
         store.Record(request, assessment);
         var entry = Assert.Single(new StandingsStore(database).ReadBoard(board).Entries);
         Assert.Equal(assessment.CalculatedBandScore, entry.Score);

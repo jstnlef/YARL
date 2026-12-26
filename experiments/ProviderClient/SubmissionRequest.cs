@@ -10,8 +10,8 @@ namespace YARL.Experiments;
 // sessions, supplies the original attempt, and disables automatic redirects on its client.
 public static class SubmissionRequest
 {
-    public static HttpRequestMessage Create(SongStatusResponse status, Guid key, string ruleset,
-        byte[] participantsJson, byte[] replay, byte[] scoringChart)
+    public static HttpRequestMessage Create(SongStatusResponse status, Guid key,
+        byte[] participantsJson, byte[] replay, byte[] scoringChart, string? gameVersion = null)
     {
         if (!status.SongEligible || !status.SubmissionAllowed)
         {
@@ -25,7 +25,10 @@ public static class SubmissionRequest
 
         var form = new MultipartFormDataContent();
         form.Add(Part(participantsJson, "application/json"), "participants");
-        form.Add(new StringContent(ruleset), "ruleset");
+        if (gameVersion != null)
+        {
+            form.Add(new StringContent(gameVersion), "gameVersion");
+        }
         form.Add(Part(replay, "application/octet-stream"), "replayFile", "attempt.replay");
         form.Add(Part(scoringChart, "application/octet-stream"), "scoringChart", "scoring.bin");
 

@@ -9,7 +9,6 @@ using YARL.Accounts;
 using YARL.Catalog;
 using YARL.Provider;
 using YARL.Standings;
-using YARL.Verification;
 
 namespace YARL.Api;
 
@@ -17,7 +16,7 @@ internal sealed record StandingsResponse(StandingResponse[] Entries, string? Nex
 internal sealed record CursorPosition(long ThroughId, int Offset, DateTimeOffset ExpiresAt);
 
 internal sealed class LeaderboardEndpoints(StandingsStore standings, AccountStore accounts, SongCatalog catalog,
-    ValidatorVersion validator, IOptions<ProviderMetadataOptions> provider, TimeProvider clock, IHostEnvironment environment)
+    IOptions<ProviderMetadataOptions> provider, TimeProvider clock, IHostEnvironment environment)
 {
     private readonly ProviderCapabilities _capabilities = provider.Value.Capabilities;
     private readonly EphemeralDataProtectionProvider _cursors = new();
@@ -79,7 +78,7 @@ internal sealed class LeaderboardEndpoints(StandingsStore standings, AccountStor
         {
             return ApiProblems.Error(404, "board_not_found");
         }
-        var board = new Board(hash, validator.Ruleset, solo);
+        var board = new Board(hash, solo);
         return Page(query, board, (limit, cursor) => standings.ReadBoard(board, limit, cursor));
     }
 
@@ -107,7 +106,7 @@ internal sealed class LeaderboardEndpoints(StandingsStore standings, AccountStor
             }
             song = hash;
         }
-        var filter = new PersonalBoards(account.AccountId, validator.Ruleset, song, _capabilities.SupportsBand);
+        var filter = new PersonalBoards(account.AccountId, song, _capabilities.SupportsBand);
         return Page(request.Query, filter, (limit, cursor) =>
             standings.ReadSummary(filter, limit, cursor, hash => catalog.Describe(hash) != null));
     }
@@ -116,15 +115,10 @@ internal sealed class LeaderboardEndpoints(StandingsStore standings, AccountStor
         where T : struct
     {
         var limit = 25;
-        if (query["ruleset"].Count != 1 || string.IsNullOrWhiteSpace(query["ruleset"]) ||
-            (query.TryGetValue("limit", out var size) &&
-             (!int.TryParse(size, NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit is < 1 or > 100)))
+        if (query.TryGetValue("limit", out var size) &&
+            (!int.TryParse(size, NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit is < 1 or > 100))
         {
             return ApiProblems.Error(400, "invalid_board");
-        }
-        if (query["ruleset"] != validator.Ruleset)
-        {
-            return ApiProblems.Error(404, "board_not_found");
         }
 
         // Separate protection purposes bind each cursor to its board or signed-in account and filters.

@@ -29,7 +29,7 @@ Expect two songs from `unity-test-2`. The [catalog guide](official-catalog.md) c
 
 ## Browse without an account
 
-Start the server in that shell. These settings enable board reads against a new SQLite file. Uploads and accounts stay off.
+Start the server in that shell. These settings enable board reads against a new SQLite file. Use a fresh database for schema v2. Earlier pilot databases are incompatible. Uploads and accounts stay off.
 
 ```sh
 export Leaderboards__StandingsDatabase="$pilot/standings.sqlite"
@@ -44,10 +44,10 @@ base=http://127.0.0.1:5080
 song=8fb221dbbe1f3206663e695520ed1b988e0e2a89
 curl -fsS "$base/provider/info"
 curl -fsS "$base/songs/$song/status"
-curl -fsS "$base/leaderboards/song/$song/solo?ruleset=official-default-v1&gameMode=FiveFretGuitar&instrument=FiveFretGuitar&difficulty=Expert"
+curl -fsS "$base/leaderboards/song/$song/solo?gameMode=FiveFretGuitar&instrument=FiveFretGuitar&difficulty=Expert"
 ```
 
-The default display name `YARG Official` and ruleset ID `official-default-v1` are test configuration values. They do not establish endorsement by the YARG team.
+The default display name `YARG Official` is a test value. It does not establish endorsement by the YARG team.
 
 Expect `supportsLeaderboardRead: true`, then `songEligible: true` with `submissionAllowed: false`, then an empty `entries` array. This is a valid board with no scores. An unknown chart instead returns `board_not_found` on the board request.
 

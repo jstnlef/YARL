@@ -10,7 +10,10 @@ internal static class StandingsSchema
             scoring_chart_sha256 TEXT NOT NULL,
             submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             song_hash TEXT NOT NULL,
-            ruleset TEXT NOT NULL,
+            game_version TEXT,
+            retired_after_id INTEGER,
+            retired_at TEXT,
+            retirement_reason TEXT,
             division TEXT NOT NULL,
             competitor TEXT NOT NULL,
             score INTEGER NOT NULL,
@@ -21,6 +24,9 @@ internal static class StandingsSchema
             engine_version INTEGER NOT NULL,
             validator_build TEXT,
             core_build TEXT,
+            CHECK ((retired_after_id IS NULL AND retired_at IS NULL AND retirement_reason IS NULL)
+                OR (retired_after_id IS NOT NULL AND retired_after_id >= id AND retired_at IS NOT NULL
+                    AND retirement_reason IS NOT NULL AND length(trim(retirement_reason)) > 0 AND rejection IS NULL)),
             CHECK (rejection IS NOT NULL OR (score >= 0 AND
                 ((division = 'band' AND reference IS NOT NULL AND reference > 0)
                  OR (division <> 'band' AND reference IS NULL))))
@@ -48,7 +54,7 @@ internal static class StandingsSchema
     // Include rejection so SQLite can cover the history query even with the partial predicate.
     internal const string CreateHistoryIndex = """
         CREATE INDEX board_history ON submissions
-            (song_hash, ruleset, division, id, competitor, score, reference, rejection)
+            (song_hash, division, id, competitor, score, reference, rejection, retired_after_id)
             WHERE rejection IS NULL;
         """;
 }
