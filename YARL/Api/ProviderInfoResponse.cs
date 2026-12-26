@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using YARL.Provider;
 
 namespace YARL.Api;
@@ -8,4 +9,8 @@ public sealed record ProviderInfoResponse(
     string ApiVersion,
     ProviderCapabilities Capabilities,
     int ReplayVersion,
-    int EngineVersion);
+    int EngineVersion,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? EnginePresets = null)
+{
+    internal const string PilotPreset = nameof(YARG.Core.Game.EnginePreset.Default);
+}

@@ -44,7 +44,7 @@ The pilot declines scores outside the game's signed 32-bit range. The [large-ban
 
 ## Band attribution
 
-One [submission](provider-api.md#one-request-for-solo-and-band-play) covers the whole band. Guests contribute to the score. Only linked players receive personal band history, and a band performance earns no solo rank. At least one account must be linked. No account can occupy two slots.
+In YARL, one [submission](provider-api.md#one-request-for-solo-and-band-play) covers the whole band. Guests contribute to the score. Only linked players receive personal band history, and a band performance earns no solo rank. The [provider contract](provider-api.md#decisions-and-retries) also accommodates providers that evaluate the individual slots separately. At least one account must be linked. No account can occupy two slots.
 
 Alice and Bob with one guest remain the same competitor if they swap parts or bring a different guest. Adding a guest or replacing the guest with a linked player creates a different competitor on the same board. A retry must preserve the original order and guest positions.
 

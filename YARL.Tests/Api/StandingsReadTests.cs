@@ -82,6 +82,8 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
         using var client = server.CreateClient();
         var info = await client.GetFromJsonAsync<ApiEnvelope<ProviderInfoResponse>>("/provider/info", Token);
         Assert.True(info!.Data.Capabilities.SupportsLeaderboardRead);
+        Assert.NotNull(info.Data.EnginePresets);
+        Assert.Equal(["Default"], info.Data.EnginePresets);
         Assert.False(info.Data.Capabilities.SupportsReplayUpload);
         Assert.Empty((await Read(client, Solo)).Entries);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Band, Token)).StatusCode);
@@ -94,6 +96,8 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
         using var server = Provider();
         using var client = server.CreateClient();
         foreach (var url in new[] { Solo + "&limit=0", Solo + "&limit=101", Solo + "&limit=2&limit=3",
+                     Solo + "&enginePreset=", Solo + "&enginePreset=default", Solo + "&enginePreset=Casual",
+                     Solo + "&enginePreset=Default&enginePreset=Default", Band + "?enginePreset=Default",
                      Solo.Replace("FiveFretGuitar", "0"), Solo.Replace("Expert", "expert"),
                      Solo.Replace("FiveFretBass", "ProKeys"), Solo + "&vocalSelection=Solo",
                      Solo.Replace("Expert", "ExpertPlus") })
@@ -130,6 +134,7 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
 
         using var original = SignedIn(server);
         Assert.Equal(2, (await Read(original, Summary)).Entries.Length);
+        await Error(original, Summary + "?enginePreset=Default", 400, "invalid_board");
         await Error(original, Summary + "?songHash=bad", 400, "invalid_song_hash");
         await Error(original, Summary + "?songHash=" + TestApiFactory.UnknownSongHash, 404, "board_not_found");
 
@@ -159,10 +164,12 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
         Record(store, 120, alice, null);
         var first = await Read(client, Solo + "&limit=1");
         Assert.Equal("Alice", Assert.Single(first.Entries).Slots.Single().Account!.DisplayName);
+        Assert.Equal("Default", first.Entries[0].EnginePreset);
+        Assert.Null(first.Entries[0].ReplayUrl);
         Assert.NotNull(first.NextCursor);
         var next = "&cursor=" + first.NextCursor;
         Record(store, 400, bob);
-        var last = await Read(client, Solo + next);
+        var last = await Read(client, Solo + "&enginePreset=Default" + next);
         Assert.Null(last.NextCursor);
         Assert.Equal(200, Assert.Single(last.Entries).Score);
         Assert.Equal(2, last.Entries[0].Rank);

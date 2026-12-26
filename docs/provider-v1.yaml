@@ -5,8 +5,9 @@ info:
   description: |
     Proposed public v1 contract, relative to a configured provider base URL.
     Only discovery and song status are unconditional. See provider-api.md for
-    capability gates, authentication, ranking and retry semantics. The YARL
-    pilot offers opt-in accounts, standings reads and loopback ranked
+    capability gates, authentication, ranking and retry semantics.
+    Providers decide eligibility, rank and ordering. Clients display the results.
+    The YARL pilot offers opt-in accounts, standings reads and loopback ranked
     submissions for trusted tests. Private analysis is excluded.
 paths:
   /provider/info:
@@ -49,6 +50,10 @@ paths:
         - { in: query, name: gameMode, required: true, schema: { $ref: '#/components/schemas/GameMode' } }
         - { in: query, name: instrument, required: true, schema: { $ref: '#/components/schemas/Instrument' } }
         - { in: query, name: difficulty, required: true, schema: { $ref: '#/components/schemas/Difficulty' } }
+        - in: query
+          name: enginePreset
+          description: Case-sensitive solo preset from provider discovery. Omit for the provider's default board.
+          schema: { $ref: '#/components/schemas/Name' }
         - { in: query, name: vocalSelection, schema: { $ref: '#/components/schemas/VocalSelection' } }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -148,6 +153,8 @@ paths:
         part. Omit the Authorization header. Multiple slots require supportsBand.
         Validate the whole roster before credit or retrieval of an earlier decision.
         Include exactly one complete v1 scoringChart and one replayFile.
+        The provider derives presets from the replay and returns all final results together.
+        A multiplayer performance can earn band credit, individual credit or both.
         YARL checks the chart digest against the release manifest before decoding.
         Optional songMetadata supplies display labels only. It can vary on retry.
         Retries keep the same key, ordered account IDs and guest slots,
@@ -325,6 +332,13 @@ components:
         apiVersion: { type: string, const: v1 }
         replayVersion: { type: integer, minimum: 1 }
         engineVersion: { type: integer, minimum: 0 }
+        enginePresets:
+          type: array
+          description: Optional solo board filters in display order. The first is the default. Omit if unsplit.
+          items: { $ref: '#/components/schemas/Name' }
+          minItems: 1
+          uniqueItems: true
+          examples: [[Default, Casual, Precision]]
         capabilities:
           type: object
           required: [supportsBand, supportsLeaderboardRead, supportsAccounts, supportsReplayUpload,
@@ -447,12 +461,19 @@ components:
         - $ref: '#/components/schemas/Band'
     Result:
       type: object
+      description: Display this entry at the supplied rank in provider order. Never re-sort by score.
       required: [entryId, songHash, rank, score, slots]
       properties:
         entryId: { $ref: '#/components/schemas/Name' }
         songHash: { $ref: '#/components/schemas/Hash' }
         rank: { type: integer, minimum: 1 }
         score: { $ref: '#/components/schemas/Points' }
+        replayUrl:
+          type: string
+          format: uri-reference
+          description: Optional public GET path relative to the provider base URL. Send no credentials and do not follow redirects.
+          pattern: '^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$'
+          examples: [file/replay/solo-1.replay]
         slots:
           type: array
           items: { $ref: '#/components/schemas/Slot' }
@@ -462,6 +483,8 @@ components:
           songHash: '0123456789abcdef0123456789abcdef01234567'
           rank: 1
           score: 98240
+          enginePreset: Precision
+          replayUrl: file/replay/solo-1.replay
           slots:
             - gameMode: FiveFretGuitar
               instrument: FiveFretBass
@@ -469,7 +492,12 @@ components:
               account: { accountId: alice-id, displayName: Alice }
       allOf:
         - $ref: '#/components/schemas/Result'
-        - properties:
+        - not: { required: [expertReferenceScore] }
+          properties:
+            enginePreset:
+              type: string
+              minLength: 1
+              description: Identify the solo board whenever the provider offers preset filters.
             slots:
               minItems: 1
               maxItems: 1
@@ -494,9 +522,13 @@ components:
               account: null
       allOf:
         - $ref: '#/components/schemas/Result'
-        - required: [expertReferenceScore]
+        - not: { required: [enginePreset] }
           properties:
-            expertReferenceScore: { type: integer, format: int64, minimum: 1 }
+            expertReferenceScore:
+              type: integer
+              format: int64
+              minimum: 1
+              description: When present, display 100 times score divided by this value, uncapped. Otherwise display points.
             slots:
               minItems: 2
               contains:
@@ -504,15 +536,45 @@ components:
                   account: { $ref: '#/components/schemas/Account' }
     Decision:
       type: object
-      examples:
-        - submissionId: attempt-1
-          songHash: '0123456789abcdef0123456789abcdef01234567'
-          outcome: rejected
-          reasons: [score_or_stats_mismatch]
-      required: [submissionId, songHash, outcome]
+      required: [submissionId, songHash, results]
       properties:
         submissionId: { $ref: '#/components/schemas/Name' }
         songHash: { $ref: '#/components/schemas/Hash' }
+        results:
+          type: array
+          minItems: 1
+          description: One final result per evaluated target. Each slot and the whole band can appear at most once.
+          items: { $ref: '#/components/schemas/SubmissionResult' }
+      examples:
+        - submissionId: attempt-1
+          songHash: '0123456789abcdef0123456789abcdef01234567'
+          results:
+            - slot: null
+              outcome: rejected
+              reasons: [ineligible_lineup]
+            - slot: 1
+              outcome: credited
+              personalBest: true
+              standing:
+                entryId: solo-1
+                songHash: '0123456789abcdef0123456789abcdef01234567'
+                rank: 1
+                score: 98240
+                enginePreset: Precision
+                replayUrl: file/replay/solo-1.replay
+                slots:
+                  - gameMode: FiveFretGuitar
+                    instrument: FiveFretBass
+                    difficulty: Expert
+                    account: { accountId: alice-id, displayName: Alice }
+    SubmissionResult:
+      type: object
+      required: [slot, outcome]
+      properties:
+        slot:
+          type: [integer, 'null']
+          minimum: 0
+          description: Zero-based source replay slot for a solo result, or null for the entire band.
         outcome: { type: string, enum: [credited, rejected] }
         personalBest: { type: boolean }
         standing: { $ref: '#/components/schemas/Standing' }
@@ -525,6 +587,14 @@ components:
       then:
         required: [personalBest, standing]
         not: { required: [reasons] }
+        if:
+          properties: { slot: { type: 'null' } }
+        then:
+          properties:
+            standing: { $ref: '#/components/schemas/Band' }
+        else:
+          properties:
+            standing: { $ref: '#/components/schemas/Solo' }
       else:
         required: [reasons]
         not:

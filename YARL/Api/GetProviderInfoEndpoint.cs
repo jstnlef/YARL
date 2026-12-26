@@ -20,7 +20,8 @@ internal static class GetProviderInfoEndpoint
             options.Value.ApiVersion,
             options.Value.Capabilities,
             validator.ReplayVersion,
-            validator.EngineVersion);
+            validator.EngineVersion,
+            [ProviderInfoResponse.PilotPreset]);
 
         return TypedResults.Ok(ApiEnvelope<ProviderInfoResponse>.Ok(response));
     }

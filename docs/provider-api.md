@@ -2,6 +2,8 @@
 
 The [OpenAPI schema](provider-v1.yaml) defines the proposed contract for YARG, a website and other providers. YARL implements it for [local testing](local-pilot.md). The private [analysis mode](local-pilot.md#analyze-a-replay) shares the submission path and cannot award credit.
 
+**The server decides eligibility, rank and ordering. The game presents the results.** A provider can award solo credit from a multiplayer replay, rank bands by points or offer several engine presets. YARL's [pilot rules](ranked-replay-eligibility.md) describe one implementation.
+
 For a read-only client, start with [discovery](#connect-to-a-provider), [standings](#browse-standings) and [error handling](#handle-failures). Public boards require no credentials. Keep local scores and replays available when a provider is unreachable or incompatible.
 
 ## Connect to a provider
@@ -34,14 +36,30 @@ Use the advertised versions for guidance. The server decides whether a new attem
 These examples use the guitar fixture from the [local guide](local-pilot.md#browse-without-an-account). The last request requires a bearer token.
 
 ```http
-GET /leaderboards/song/8fb221dbbe1f3206663e695520ed1b988e0e2a89/solo?gameMode=FiveFretGuitar&instrument=FiveFretGuitar&difficulty=Expert
+GET /leaderboards/song/8fb221dbbe1f3206663e695520ed1b988e0e2a89/solo?gameMode=FiveFretGuitar&instrument=FiveFretGuitar&difficulty=Expert&enginePreset=Default
 GET /leaderboards/song/8fb221dbbe1f3206663e695520ed1b988e0e2a89/band
 GET /leaderboards/me/summary?songHash=8fb221dbbe1f3206663e695520ed1b988e0e2a89
 ```
 
 Use case-sensitive YARG names for the gameplay mode, chart part and difficulty. For vocal modes include the effective `vocalSelection` even when there is a single microphone. A cooperative vocal part occupies one scoring slot. An unsupported combination returns `invalid_board`. An unknown song returns `board_not_found`. A supported board without scores returns an empty page.
 
-Display ranks in provider order. YARL shows one best result per [competitor](../GLOSSARY.md#crediting-a-score). Equal scores share rank (1, 1, 3). The earlier entry wins a personal tie and appears first in a display tie. Solo scores use points. For [band standings](ranked-replay-eligibility.md#band-comparison), display `100 × score / expertReferenceScore` without a cap. Never re-rank rounded percentages. Preserve guest positions (`account: null`) and repeated parts.
+### Solo engine presets
+
+Discovery may include `enginePresets`, an ordered list of case-sensitive solo board names. For example, a provider advertising `["Default", "Casual", "Precision"]` accepts `&enginePreset=Precision` on the solo query. Omit the filter for the first board. Hide the selector when the list is absent or has only one entry. An absent list means the provider offers no preset filter.
+
+Providers offering the filter include `enginePreset` on every solo standing, including those in personal summaries and submission results. The summary spans all presets. Band boards can combine different presets. YARL advertises only `Default` and returns `invalid_board` for unknown, empty or repeated presets or a preset filter on a band or summary query. The provider determines eligibility from the replay independently of the board being viewed.
+
+### Presenting ranks
+
+Keep the provider's order and `rank`, including ties and gaps. Preserve guest positions (`account: null`) and repeated parts. Show `score` in points for solo standings and bands without an Expert reference. When the provider supplies a positive `expertReferenceScore` for a band, display `100 × score / expertReferenceScore` without a cap. Never sort by the displayed value.
+
+YARL shows one best per [competitor](../GLOSSARY.md#crediting-a-score) and always supplies the reference for [bands](ranked-replay-eligibility.md#band-comparison). Equal scores share rank (1, 1, 3). The earlier entry wins a personal tie and appears first in a display tie.
+
+### Replay downloads
+
+A standing may include a public `replayUrl` such as `file/replay/solo-1.replay`. It belongs to that entry, which may be an earlier personal best. Offer a download only when the player requests it and the path is valid. Resolve it under the configured provider base URL, preserving any prefix. The [example request](../experiments/ProviderClient/ReplayRequest.cs) accepts only relative paths with simple segments. Use a separate client without credentials, cookies or redirects.
+
+A successful GET returns the original replay bytes as `application/octet-stream`. Enforce the replay size limit while reading and validate the recording before opening it. A missing or invalid link, failed download or unsupported replay leaves the standing visible. Providers should obtain consent before publishing a recording. YARL discards uploads and omits this field.
 
 ### Pagination
 
@@ -85,7 +103,7 @@ Solo play sends a one-element array. For Alice, a guest and Bob in replay slot o
 
 YARL checks up to 32 slots in one request. Keep the UTF-8 participants part within 16 KiB. Send only `accountId` and `token` for a linked slot. A missing field or duplicate JSON property returns `invalid_form`. All-guest rosters, duplicate accounts, a token belonging to a different account or a band on a solo-only provider return `invalid_claims`.
 
-The provider checks each token against its account and requires exactly one entry per replay slot. Guests may repeat. The client is responsible for consent. The pilot cannot verify consent from the replay or tokens. The whole band receives one decision.
+The provider checks each token against its account and requires exactly one entry per replay slot. Guests may repeat. The client is responsible for consent. The pilot cannot verify consent from the replay or tokens. YARL awards only band credit for a multiplayer performance. Other providers can return several [results](#decisions-and-retries).
 
 These tokens can be reused for other account actions. Keep them in the game's provider-specific session store. Exclude them from queued attempts, replay files, submission records, traces, logs and error responses. Disable request body logging for this route. Never forward a submission on redirect.
 
@@ -125,7 +143,18 @@ YARL authenticates every linked account on each retry. Reuse the original submis
 
 An identical retry returns its original decision even after a version cutoff or [score retirement](versioning.md#retiring-scores). A provider can report `submission_in_progress` for a concurrent retry. Once YARL credits or rejects a recording, submitting identical bytes under another key returns HTTP 409 `replay_already_submitted` across all accounts.
 
-A final HTTP 200 decision has `outcome` equal to `credited` or `rejected`. A credit returns whether the attempt set a new best and the competitor's standing at decision time. When `personalBest` is false, the standing describes the earlier best. Rank, points and slot ownership stay fixed on retry. Display names reflect the current profiles. For current rank, read the board again. Keep the ordered decision history so authenticated retries can reconstruct the original standing.
+A final HTTP 200 receipt contains `submissionId`, `songHash` and a nonempty `results` array. Process every result. Each target appears at most once. The array order has no attribution meaning.
+
+| Result field | Meaning |
+| --- | --- |
+| `slot: null` | The whole band. A credited standing contains the band roster. |
+| `slot: 0`, `slot: 1`, … | Individual result for that zero-based replay slot, even when two players chose identical parts. A solo upload uses slot 0. |
+| `outcome: credited` | Includes `personalBest` and the competitor's `standing` on this song at decision time. A false personal best flag means the standing describes an earlier entry. |
+| `outcome: rejected` | Includes one or more `reasons`. This target earned no standing from this attempt. |
+
+For example, a provider can reject the band and still credit slot 1 on its Precision solo board. The [schema](provider-v1.yaml) includes this example under `Decision`. Read the credited account from the standing. Only authenticated accounts on this submission can receive credit. The slot identifies the submitted performance even if the provider credits several results to one uploader. Never infer ownership from a replay profile name.
+
+An omitted target received no separate decision. YARL returns a single result for slot 0 or the whole band. Treat the entire receipt as final, including mixed outcomes. Never resubmit individual slots. On retry, targets, outcomes, bests, points, ranks and account IDs stay fixed. Display names and download availability can change. Read the board again for current rank.
 
 A failed attempt to verify a new submission creates no decision. A roster length that disagrees with the decoded replay returns `invalid_claims` before simulation. An unresolved assessment, such as a missing Expert chart for a band, returns `eligibility_unresolved`. An internal failure computing that reference returns `reference_failed`. A completed assessment that fails competition rules returns `rejected` with stable reasons such as `score_or_stats_mismatch`. Current standings include only active credits.
 

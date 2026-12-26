@@ -75,7 +75,8 @@ public sealed partial class ReplayVerificationTests
         Assert.True(response.IsSuccessStatusCode, json.ToString());
         Assert.True(json.GetProperty("success").GetBoolean());
         var data = json.GetProperty("data");
-        Assert.Equal(outcome, data.GetProperty("outcome").GetString());
+        var result = Assert.Single(data.GetProperty("results").EnumerateArray());
+        Assert.Equal(outcome, result.GetProperty("outcome").GetString());
         return data;
     }
 
@@ -103,11 +104,15 @@ public sealed partial class ReplayVerificationTests
         Assert.Empty(store.ReadBoard(board).Entries);
 
         var data = await Receipt(await Submit(client, key, bytes, Claims(alice, null, bob)), "credited");
-        Assert.True(data.GetProperty("personalBest").GetBoolean());
+        var result = data.GetProperty("results")[0];
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("slot").ValueKind);
+        Assert.True(result.GetProperty("personalBest").GetBoolean());
         Assert.Equal(hash, data.GetProperty("songHash").GetString());
-        var standing = data.GetProperty("standing");
+        var standing = result.GetProperty("standing");
         Assert.Equal(hash, standing.GetProperty("songHash").GetString());
         Assert.Equal(_liveScore, standing.GetProperty("score").GetInt64());
+        Assert.False(standing.TryGetProperty("enginePreset", out _));
+        Assert.False(standing.TryGetProperty("replayUrl", out _));
         Assert.True(standing.GetProperty("expertReferenceScore").GetInt64() > 0);
         var slots = standing.GetProperty("slots");
         Assert.Equal(alice.Account.AccountId, slots[0].GetProperty("account").GetProperty("accountId").GetString());
@@ -130,7 +135,7 @@ public sealed partial class ReplayVerificationTests
         var retry = await Receipt(await Submit(client, key, bytes, Claims(alice, null, renewed),
             fileFirst: true, change: form => form.Add(new StringContent("next"), "gameVersion")), "credited");
         Assert.Equal(data.GetProperty("submissionId").GetString(), retry.GetProperty("submissionId").GetString());
-        Assert.Equal("Robert", retry.GetProperty("standing").GetProperty("slots")[2]
+        Assert.Equal("Robert", retry.GetProperty("results")[0].GetProperty("standing").GetProperty("slots")[2]
             .GetProperty("account").GetProperty("displayName").GetString());
         foreach (var response in new[]
         {
@@ -159,15 +164,19 @@ public sealed partial class ReplayVerificationTests
         var data = await Receipt(await Submit(client, key, bytes, Claims(alice), fileFirst: true,
             change: form => form.Add(new StringContent("original-build"), "gameVersion")), outcome);
         Assert.Equal(song.Hash.ToString().ToLowerInvariant(), data.GetProperty("songHash").GetString());
+        var result = data.GetProperty("results")[0];
+        Assert.Equal(0, result.GetProperty("slot").GetInt32());
         if (rejected)
         {
-            Assert.False(data.TryGetProperty("standing", out _));
-            Assert.False(data.TryGetProperty("personalBest", out _));
-            Assert.Contains("score_or_stats_mismatch", data.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()));
+            Assert.False(result.TryGetProperty("standing", out _));
+            Assert.False(result.TryGetProperty("personalBest", out _));
+            Assert.Contains("score_or_stats_mismatch", result.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()));
         }
         else
         {
-            var standing = data.GetProperty("standing");
+            var standing = result.GetProperty("standing");
+            Assert.Equal("Default", standing.GetProperty("enginePreset").GetString());
+            Assert.False(standing.TryGetProperty("replayUrl", out _));
             Assert.False(standing.TryGetProperty("expertReferenceScore", out _));
             Assert.False(standing.GetProperty("slots")[0].TryGetProperty("vocalSelection", out _));
             Assert.Equal(1, standing.GetProperty("rank").GetInt32());

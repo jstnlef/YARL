@@ -37,7 +37,9 @@ internal sealed class LeaderboardEndpoints(StandingsStore standings, AccountStor
     private IResult Solo(HttpRequest request, string songHash)
     {
         var query = request.Query;
-        if (!Named(query["gameMode"], out GameMode mode) ||
+        if ((query.TryGetValue("enginePreset", out var preset) &&
+             (preset.Count != 1 || preset[0] != ProviderInfoResponse.PilotPreset)) ||
+            !Named(query["gameMode"], out GameMode mode) ||
             !Named(query["instrument"], out Instrument instrument) ||
             !Named(query["difficulty"], out Difficulty difficulty) ||
             mode is GameMode.Menu or GameMode.ProGuitar || instrument == Instrument.EliteDrums ||
@@ -66,7 +68,10 @@ internal sealed class LeaderboardEndpoints(StandingsStore standings, AccountStor
     private static bool Named<T>(string? name, out T value) where T : struct, Enum =>
         Enum.TryParse(name, out value) && Enum.GetName(value) is { } canonical && canonical == name;
 
-    private IResult Band(HttpRequest request, string songHash) => Song(request.Query, songHash, null);
+    private IResult Band(HttpRequest request, string songHash) =>
+        request.Query.ContainsKey("enginePreset")
+            ? ApiProblems.Error(400, "invalid_board")
+            : Song(request.Query, songHash, null);
 
     private IResult Song(IQueryCollection query, string songHash, Part? solo)
     {
@@ -92,6 +97,10 @@ internal sealed class LeaderboardEndpoints(StandingsStore standings, AccountStor
         if (AccountEndpoints.Bearer(request) is not { } token || accounts.Authenticate(token) is not { } account)
         {
             return AccountEndpoints.Unauthorized(request);
+        }
+        if (request.Query.ContainsKey("enginePreset"))
+        {
+            return ApiProblems.Error(400, "invalid_board");
         }
         SongHash? song = null;
         if (request.Query.TryGetValue("songHash", out var value))
