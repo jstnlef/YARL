@@ -1,26 +1,11 @@
 using System.Collections.Immutable;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using YARL.Accounts;
 using YARL.Provider;
 using YARL.Standings;
 
 namespace YARL.Api;
-
-internal sealed class Participant
-{
-    public required string AccountId { get; init; }
-    public required string Token { get; init; }
-}
-
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    AllowDuplicateProperties = false, RespectNullableAnnotations = true,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
-[JsonSerializable(typeof(Participant[]))]
-internal partial class ParticipantJsonContext : JsonSerializerContext
-{
-}
 
 internal sealed record AuthenticatedRoster(ImmutableArray<string?> Accounts);
 internal sealed record ExpiredSessions(int[] Slots);
@@ -41,7 +26,7 @@ internal sealed class SubmissionAuthentication(AccountStore accounts, IOptions<P
         Participant?[]? claims;
         try
         {
-            claims = JsonSerializer.Deserialize(participants, ParticipantJsonContext.Default.ParticipantArray);
+            claims = JsonSerializer.Deserialize(participants, SubmissionJsonContext.Default.ParticipantArray);
         }
         catch (JsonException)
         {

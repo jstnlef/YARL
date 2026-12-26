@@ -89,13 +89,31 @@ The provider checks each token against its account and requires exactly one entr
 
 These tokens can be reused for other account actions. Keep them in the game's provider-specific session store. Exclude them from queued attempts, replay files, submission records, traces, logs and error responses. Disable request body logging for this route. Never forward a submission on redirect.
 
+### Optional song metadata
+
+The replay already supplies title, artist and charter. A client may add one `songMetadata` part with content type `application/json` for providers that display more information. Send at most 8 KiB of UTF-8 JSON. All five fields are optional strings. Omit missing values or use `null`. Duplicate keys and extra fields return `invalid_form` in YARL.
+
+```json
+{
+  "album": "Example Album",
+  "year": "2008",
+  "genre": "Rock",
+  "source": "example",
+  "playlist": "Set One"
+}
+```
+
+Include only an authored playlist label. YARG can derive `SongEntry.Playlist` from local folders, so omit it if its origin is uncertain. The [reference client](../experiments/ProviderClient/SubmissionRequest.cs) skips oversized metadata and still sends the performance.
+
+Treat these fields as untrusted display text. They cannot establish official status, change scoring, or identify a submission. YARL validates the shape and discards the labels. Its release manifest supplies the official song information.
+
 ### Scoring chart
 
 Every v1 submission includes the same complete scoring data for a given song, regardless of the lineup. Call `ScoringChartIO.Serialize(chart)` on the original loaded chart before applying player modifiers. The result includes timing, notes and phrases for every supported instrument and difficulty. This lets a provider reproduce unisons and the all-Expert band reference without receiving a song archive. Never attach a source file, path, audio, artwork or lyric text.
 
 Obtain permission to share the scoring data with the selected provider. For offline attempts, save the exact chart bytes alongside the replay. Keep the attempt local if either file is missing. The [example request builder](../experiments/ProviderClient/SubmissionRequest.cs) sends both in one request. Preserve the destination URL prefix and disable redirects.
 
-A provider that accepts unseen songs can return `songEligible: true` and `submissionAllowed: true` for an unknown hash. It must decide how to establish scoring identity and handle conflicts. The replay checksum identifies the source chart file and cannot be reconstructed from the scoring data. Never let an upload silently replace a trusted chart.
+A provider that accepts unseen songs can return `songEligible: true` and `submissionAllowed: true` for an unknown hash. It must decide how to establish scoring identity and handle conflicts. The replay checksum identifies the source chart file and cannot be reconstructed from the scoring data. Never let an upload silently replace a trusted chart. A provider can compute [BTrack hashes](btrack-audit.md#bands-also-depend-on-expert) from the decoded scoring chart to compare individual parts. A matching played part alone cannot verify the source file or the Expert reference for a band.
 
 YARL looks up that checksum in the [release manifest](official-catalog.md). The worker compares the SHA-256 digest of the uploaded chart with the trusted digest before calling `ScoringChartIO.Deserialize`. A mismatch returns `scoring_chart_mismatch` without consuming the submission key. A match lets the worker simulate the replay and check the score, eligibility and any Expert reference. Uploaded files are temporary.
 
@@ -103,7 +121,7 @@ YARL looks up that checksum in the [release manifest](official-catalog.md). The 
 
 If Bob's session expires, the provider returns HTTP 401 with `code: session_expired`. The `errors` object identifies each affected slot by its zero-based position, for example `{"participants[2].token": ["session_expired"]}`. Hold the entire attempt until Bob signs in again. Retry with his new token in the same position. Never drop a linked participant, replace one with a guest or switch accounts. Stop on revoked consent.
 
-YARL authenticates every linked account on each retry. Reuse the original submission key. Changing the replay bytes, scoring chart bytes or ordered account IDs (including guest positions) under that key returns `idempotency_conflict`. Renewed tokens, multipart boundaries and optional game version diagnostics can change. YARL stores the original `gameVersion` for diagnostics and never uses it to decide eligibility.
+YARL authenticates every linked account on each retry. Reuse the original submission key. Changing the replay bytes, scoring chart bytes or ordered account IDs (including guest positions) under that key returns `idempotency_conflict`. Renewed tokens, multipart boundaries, song metadata and optional game version diagnostics can change. YARL stores the original `gameVersion` for diagnostics and never uses it to decide eligibility.
 
 An identical retry returns its original decision even after a version cutoff or [score retirement](versioning.md#retiring-scores). A provider can report `submission_in_progress` for a concurrent retry. Once YARL credits or rejects a recording, submitting identical bytes under another key returns HTTP 409 `replay_already_submitted` across all accounts.
 

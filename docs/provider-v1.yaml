@@ -149,6 +149,7 @@ paths:
         Validate the whole roster before credit or retrieval of an earlier decision.
         Include exactly one complete v1 scoringChart and one replayFile.
         YARL checks the chart digest against the release manifest before decoding.
+        Optional songMetadata supplies display labels only. It can vary on retry.
         Retries keep the same key, ordered account IDs and guest slots,
         replay bytes and scoring chart bytes.
         Session tokens may change and must never be logged or stored with the
@@ -178,11 +179,13 @@ paths:
                   maxLength: 16777216
                   description: ScoringChartIO v1 bytes for all supported parts and difficulties of one song. No source files or containers.
                 gameVersion: { type: string, description: Optional client build label up to 1024 UTF-8 bytes. Only the original value is stored. }
+                songMetadata: { $ref: '#/components/schemas/SongDisplayMetadata' }
                 participants: { $ref: '#/components/schemas/Participants' }
             encoding:
               replayFile: { contentType: application/octet-stream }
               scoringChart: { contentType: application/octet-stream }
               participants: { contentType: application/json }
+              songMetadata: { contentType: application/json }
       responses:
         '200':
           description: Final decision, including a previously completed identical request
@@ -338,6 +341,19 @@ components:
               - properties: { supportsAccountRegistration: { const: true } }
           then:
             properties: { supportsAccounts: { const: true } }
+    SongDisplayMetadata:
+      type: object
+      description: |
+        Optional UTF-8 JSON object up to 8192 bytes. Treat the labels as untrusted display
+        text. Omit unknown fields and local directory names. YARL discards these labels.
+      additionalProperties: false
+      properties:
+        album: { type: [string, 'null'] }
+        year: { type: [string, 'null'], description: Year as displayed by the song }
+        genre: { type: [string, 'null'] }
+        source: { type: [string, 'null'], description: Display label only }
+        playlist: { type: [string, 'null'], description: Authored playlist label only }
+      example: { album: Example Album, year: '2008', genre: Rock, source: example, playlist: Set One }
     SongStatus:
       type: object
       required: [sourceFamily, songEligible, submissionAllowed, reasonCode]

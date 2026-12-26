@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
@@ -104,11 +105,14 @@ internal static class RankedSubmissionEndpoint
             }
             switch (name)
             {
+                case "songMetadata":
+                    if (!IsJson(section) || !await ValidMetadata(section.Body, token))
+                    {
+                        return ApiProblems.Invalid(name, "invalid_form");
+                    }
+                    break;
                 case "participants":
-                    if (!MediaTypeHeaderValue.TryParse(section.ContentType, out var type) ||
-                        !type.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
-                        (type.Charset.HasValue && !HeaderUtilities.RemoveQuotes(type.Charset).Equals(
-                            "utf-8", StringComparison.OrdinalIgnoreCase)))
+                    if (!IsJson(section))
                     {
                         return ApiProblems.Error(400, "invalid_form");
                     }
@@ -160,6 +164,25 @@ internal static class RankedSubmissionEndpoint
             return ApiProblems.Error(400, "invalid_form");
         }
         return new SubmissionIdentity(key, digest, chartDigest, roster.Accounts) { GameVersion = gameVersion };
+    }
+
+    private static bool IsJson(MultipartSection section) =>
+        MediaTypeHeaderValue.TryParse(section.ContentType, out var type) &&
+        type.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) &&
+        (!type.Charset.HasValue || HeaderUtilities.RemoveQuotes(type.Charset).Equals("utf-8", StringComparison.OrdinalIgnoreCase));
+
+    // Validate the shared contract. The official catalog owns all display data.
+    private static async Task<bool> ValidMetadata(Stream body, CancellationToken token)
+    {
+        try
+        {
+            var json = await Field(body, SongDisplayMetadata.MaxBytes, token);
+            return JsonSerializer.Deserialize(json.Span, SubmissionJsonContext.Default.SongDisplayMetadata) != null;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException)
+        {
+            return false;
+        }
     }
 
     private static async Task<ReadOnlyMemory<byte>> Field(Stream stream, int limit, CancellationToken token)

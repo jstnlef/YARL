@@ -570,10 +570,10 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         return await client.PostAsync("/submissions", form, _token);
     }
 
-    private SongEntry CreateSong(Difficulty difficulty = Difficulty.Expert, int sustainTicks = 0)
+    private SongEntry CreateSong(Difficulty difficulty = Difficulty.Expert, int sustainTicks = 0, string metadata = "")
     {
         var directory = _root.FullName;
-        File.WriteAllText(Path.Combine(directory, "song.ini"), "[song]\nname = Test\nartist = Test Artist\nsong_length = 5000\n");
+        File.WriteAllText(Path.Combine(directory, "song.ini"), "[song]\nname = Test\nartist = Test Artist\nsong_length = 5000\n" + metadata);
         File.WriteAllBytes(Path.Combine(directory, "song.ogg"), []);
         File.WriteAllText(Path.Combine(directory, "notes.chart"), $$"""
             [Song]
