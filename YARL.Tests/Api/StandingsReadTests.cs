@@ -52,7 +52,7 @@ public sealed class StandingsReadTests(TestApiFactory factory) : IClassFixture<T
             GameMode.FiveFretGuitar, Difficulty.Expert, score, score, 0, 0, true, null)).ToArray();
         var total = score * slots.Length;
         ExpertReference reference = slots.Length > 1 ? new ExpertScore(500) : new NotApplicable();
-        var request = new SubmissionIdentity(Guid.NewGuid(), Ruleset, RandomNumberGenerator.GetBytes(32),
+        var request = new SubmissionIdentity(Guid.NewGuid(), Ruleset, RandomNumberGenerator.GetBytes(32), new byte[32],
             [.. slots.Select(s => s?.Account.AccountId)]);
         store.Record(request, new(new SongHash(Song), new string('a', 64), validator.ReplayVersion,
             validator.EngineVersion, validator, true, total, total, 0, reference, players,

@@ -28,7 +28,7 @@ public sealed class StandingsStoreTests : IDisposable
     public void Dispose() => _root.Delete(true);
 
     private static SubmissionIdentity Request(params string?[] accounts) =>
-        new(Guid.NewGuid(), Validator.Ruleset, SHA256.HashData(Guid.NewGuid().ToByteArray()), [.. accounts]);
+        new(Guid.NewGuid(), Validator.Ruleset, SHA256.HashData(Guid.NewGuid().ToByteArray()), new byte[32], [.. accounts]);
 
     private static PerformanceAssessment Assessment(int score, long? reference = null, int count = 1,
         int bonus = 0, Part? first = null)
@@ -153,10 +153,11 @@ public sealed class StandingsStoreTests : IDisposable
         Assert.Equal(decision.SubmissionId, _store.Record(request, assessment).SubmissionId);
         SubmissionIdentity[] changes =
         [
-            new(request.Key, request.Ruleset, SHA256.HashData([1, 2]), request.Accounts),
-            new(request.Key, "other", Convert.FromHexString(request.ReplaySha256), request.Accounts),
-            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), "B", null, "A"),
-            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), "A", null, null)
+            new(request.Key, request.Ruleset, SHA256.HashData([1, 2]), new byte[32], request.Accounts),
+            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), SHA256.HashData([3]), request.Accounts),
+            new(request.Key, "other", Convert.FromHexString(request.ReplaySha256), new byte[32], request.Accounts),
+            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), new byte[32], "B", null, "A"),
+            new(request.Key, request.Ruleset, Convert.FromHexString(request.ReplaySha256), new byte[32], "A", null, null)
         ];
         foreach (var changed in changes)
         {
@@ -207,7 +208,7 @@ public sealed class StandingsStoreTests : IDisposable
         var digest = SHA256.HashData([4, 5, 6]);
         var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(i => Task.Run(() =>
         {
-            var identity = new SubmissionIdentity(Guid.NewGuid(), Validator.Ruleset, digest, $"player{i}");
+            var identity = new SubmissionIdentity(Guid.NewGuid(), Validator.Ruleset, digest, new byte[32], $"player{i}");
             try
             {
                 _store.Record(identity, Assessment(100));

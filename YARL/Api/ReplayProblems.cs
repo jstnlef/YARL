@@ -4,9 +4,12 @@ namespace YARL.Api;
 
 internal static class ReplayProblems
 {
-    public static IResult Invalid(RejectionReason reason) => reason == RejectionReason.RosterMismatch
-        ? ApiProblems.Error(403, "invalid_claims")
-        : ApiProblems.Invalid("replayFile", Code(reason));
+    public static IResult Invalid(RejectionReason reason) => reason switch
+    {
+        RejectionReason.RosterMismatch => ApiProblems.Error(403, "invalid_claims"),
+        RejectionReason.ScoringChartMismatch => ApiProblems.Invalid("scoringChart", "scoring_chart_mismatch"),
+        _ => ApiProblems.Invalid("replayFile", Code(reason))
+    };
 
     private static string Code(RejectionReason value) => value switch
     {

@@ -1,10 +1,10 @@
 # Unity replay validation
 
-This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable copy of YARG with shared gameplay parameter creation and YARG.Core `442015c7` or a compatible descendant. Build the server against the same Core revision. Because gameplay and verification now share the preset factory, compare the per-player scores and bonuses in each scenario’s `live.csv` with a known-good run when changing defaults. No session recorder, controller, game audio, existing scores or official setlist are needed.
+This experiment runs Unity EditMode tests against YARG gameplay components and submits the resulting files to an isolated local Native AOT YARL process. Use a disposable copy of YARG with shared gameplay parameter creation and a YARG.Core build with `ScoringChartIO` v1. Build the server against the same Core revision. Because gameplay and verification now share the preset factory, compare the per-player scores and bonuses in each scenario’s `live.csv` with a known-good run when changing defaults. No session recorder, controller, game audio, existing scores or official setlist are needed.
 
 ## Run on macOS
 
-From this directory, set `project` to the absolute path of the disposable YARG copy. Use a fresh output folder each run. The preparation script stages both charts under the output directory. Empty audio markers satisfy the Unity library scanner. The server imports only the charts and INI files from the same directory.
+From this directory, set `project` to the absolute path of the disposable YARG copy. Use a fresh output folder each run. The preparation script stages both charts under the output directory. Empty audio markers satisfy the Unity library scanner. The importer generates a manifest from those charts and INI files. Only the manifest goes to the server.
 
 ```sh
 set -e
@@ -20,7 +20,7 @@ dotnet publish ../../YARL -c Release -r osx-arm64 -p:PublishAot=true -o "$YARL_U
 python3 verify.py "$YARL_UNITY_OUTPUT/server/YARL" "$YARL_UNITY_OUTPUT"
 ```
 
-The driver waits for a loopback address, checks the test catalog release, sends each saved replay as multipart data and compares each player's points and bonus, the band score, replay eligibility, overall eligibility and the exact Expert reference and normalized percentage. Any mismatch makes the driver exit nonzero. The synthetic profile is only for this isolated test.
+The driver waits for a loopback address, checks the test catalog release, sends each saved replay and its complete scoring chart together as multipart data and compares each player's points and bonus, the band score, replay eligibility, overall eligibility and the exact Expert reference and normalized percentage. Any mismatch makes the driver exit nonzero. The synthetic profile is only for this isolated test.
 
 ## Coverage and limits
 
@@ -33,7 +33,7 @@ The second chart uses gameplay markers for five-lane Keys, Pro Keys and unpitche
 - Solo vocals, two-microphone harmonies and a single microphone selecting HARM2 each score 2,000. The test checks the saved selection and microphone count.
 - The mixed band combines Hard Keys, Expert Pro Keys and Medium harmonies. Its 1,660 points normalize against the same 2,860-point reference as the all-Expert control. The control changes only difficulty and the live update rate.
 
-The Unity tests assert that the decoded v22 frames retain each player’s signed input calibration, then run ReplayAnalyzer directly on those frames at 30, 60, 120 and 144 FPS. No values are patched after loading. The HTTP check always uses the original Unity file. A passing Unity suite alone does not establish server parity.
+The Unity tests assert that the decoded v22 frames retain each player’s signed input calibration, then run ReplayAnalyzer at 30, 60, 120 and 144 FPS using both a fresh chart load and the scoring data exported from the live chart. Each scenario saves the complete scoring chart as `scoring.bin` for cross-runtime checks. No values are patched after loading. The HTTP check uses both original Unity files. A passing Unity suite alone does not establish server parity.
 
 In the mixed-calibration guitar cases the last note is at 3 seconds and both players activate Star Power at 2.99 seconds of input time. One has 25 ms input calibration, the other has zero. The calibrated player's last input is stored at 2.975 seconds. Without the per-player offset, replay analysis places it before the other player's activation. The extended cases let Star Power expire to separate timing statistics at song end from points awarded at the last note.
 

@@ -29,21 +29,22 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
     private readonly CancellationToken _token = TestContext.Current.CancellationToken;
 
+    private byte[] _scoringChart = [1];
+
     public void Dispose() => _root.Delete(true);
 
     [Fact]
-    public void DistinguishesRejectedInputFromMissingCatalogFiles()
+    public void DistinguishesRejectedInputFromMissingUploadFiles()
     {
         var song = CreateSong();
         var bytes = CreateReplay(song, 1, false);
-        using var server = Configure(song.Hash.ToString());
+        using var server = AnalysisProvider();
         var verifier = server.Services.GetRequiredService<ReplayVerifier>();
         var path = Path.Combine(_root.FullName, "upload.replay");
         File.WriteAllBytes(path, []);
         Assert.Equal(RejectionReason.InvalidReplay, verifier.Verify(path).Value);
 
         File.WriteAllBytes(path, bytes);
-        File.Delete(Path.Combine(_root.FullName, "notes.chart"));
         Assert.Equal(VerificationFailure.ChartUnavailable, verifier.Verify(path).Value);
     }
 
@@ -52,15 +53,14 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     {
         var song = CreateSong(Difficulty.Hard);
         var bytes = CreateReplay(song, 2, false, firstDifficulty: Difficulty.Hard, otherDifficulty: Difficulty.Hard);
-        using var server = Configure(song.Hash.ToString());
-        var verifier = server.Services.GetRequiredService<ReplayVerifier>();
+        using var server = AnalysisProvider();
         var path = Path.Combine(_root.FullName, "upload.replay");
         File.WriteAllBytes(path, bytes);
-        var assessment = Assert.IsType<PerformanceAssessment>(verifier.Verify(path).Value);
+        var assessment = Verify(server, path);
         Assert.Equal(ReferenceFailure.EmptyPart, assessment.Reference.Value);
         var response = ReplayVerification.From(assessment);
         Assert.True(response.ScoreVerified);
-        Assert.Null(response.CatalogManifestSha256);
+        Assert.Equal(ManifestDigest(Release), response.CatalogManifestSha256);
         Assert.Null(response.ExpertReferenceScore);
         Assert.Null(response.NormalizedBandPercent);
         Assert.Equal("indeterminate", response.ReplayEligibility);
@@ -85,7 +85,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     {
         var song = CreateSong();
         var bytes = CreateReplay(song, count, swapPoints);
-        using var server = Configure(song.Hash.ToString());
+        using var server = AnalysisProvider();
         using var client = server.CreateClient();
         using var response = await Upload(client, bytes);
         response.EnsureSuccessStatusCode();
@@ -113,7 +113,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     {
         var song = CreateSong();
         var bytes = CreateReplay(song, 2, false, true, swapBonuses, includeBonusInHeader);
-        using var server = Configure(song.Hash.ToString());
+        using var server = AnalysisProvider();
         using var client = server.CreateClient();
         using var response = await Upload(client, bytes);
         response.EnsureSuccessStatusCode();
@@ -139,7 +139,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     public async Task MixedDifficultyUsesSameExpertLineupIncludingDuplicateParts()
     {
         var song = CreateSong();
-        using var server = Configure(song.Hash.ToString());
+        using var server = AnalysisProvider();
         using var client = server.CreateClient();
 
         async Task<ReplayVerification> Verify(Difficulty first)
@@ -164,7 +164,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     public async Task EnforcesPlayerLimitBeforeCatalogLookup(int players, string error)
     {
         var bytes = CreateReplay(CreateSong(), players, false);
-        using var server = Configure(TestApiFactory.UnknownSongHash);
+        using var server = MetadataOnly(TestApiFactory.UnknownSongHash);
         using var client = server.CreateClient();
         using var response = await Upload(client, bytes);
         await AssertProblem(response, HttpStatusCode.BadRequest, error);
@@ -185,7 +185,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         BinaryPrimitives.WriteInt32LittleEndian(header[4..], ReplayIO.ENGINE_VERSION + engineDelta);
         SHA1.HashData(header, bytes.AsSpan(8, 20));
 
-        using var server = Configure(TestApiFactory.UnknownSongHash);
+        using var server = MetadataOnly(TestApiFactory.UnknownSongHash);
         using var client = server.CreateClient();
         using var response = await Upload(client, bytes);
         await AssertProblem(response, HttpStatusCode.BadRequest, error);
@@ -194,7 +194,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     [Theory]
     [InlineData("invalid_replay")]
     [InlineData("not_in_official_catalog")]
-    [InlineData("replay_only_required")]
+    [InlineData("invalid_form")]
     public async Task RejectsInvalidSubmissions(string error)
     {
         var song = CreateSong();
@@ -204,22 +204,21 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
             bytes[^1] ^= 1;
         }
 
-        using var server = Configure(error == "not_in_official_catalog" ? TestApiFactory.UnknownSongHash : song.Hash.ToString());
+        using var server = error == "not_in_official_catalog" ? MetadataOnly(TestApiFactory.UnknownSongHash) : AnalysisProvider();
         using var client = server.CreateClient();
-        using var response = await Upload(client, bytes, error == "replay_only_required");
+        using var response = await Upload(client, bytes, error == "invalid_form");
         await AssertProblem(response, HttpStatusCode.BadRequest, error);
     }
 
     [Fact]
-    public async Task KnownSongWithoutChartIsAProviderFailure()
+    public async Task MetadataAloneDoesNotAuthorizeVerification()
     {
         var song = CreateSong();
         var bytes = CreateReplay(song, 1, false);
-        File.Delete(Path.Combine(_root.FullName, "notes.chart"));
-        using var server = Configure(song.Hash.ToString());
+        using var server = MetadataOnly(song.Hash.ToString());
         using var client = server.CreateClient();
         using var response = await Upload(client, bytes);
-        await AssertProblem(response, HttpStatusCode.ServiceUnavailable, "chart_unavailable", retryable: true);
+        await AssertProblem(response, HttpStatusCode.BadRequest, "not_in_official_catalog");
     }
 
     [Theory]
@@ -228,7 +227,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     [InlineData("Idempotency-Key", "test", "replay_upload_disabled")]
     public async Task LocalAnalysisRefusesBrowserAndRankedRequests(string header, string value, string code)
     {
-        using var server = Configure(TestApiFactory.KnownSongHash);
+        using var server = MetadataOnly(TestApiFactory.KnownSongHash);
         using var client = server.CreateClient();
         client.DefaultRequestHeaders.Add(header, value);
         using var response = await Upload(client, [1]);
@@ -238,28 +237,30 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     [Fact]
     public async Task LocalAnalysisRejectsParticipantsEvenWithoutASubmissionKey()
     {
-        using var server = Configure(TestApiFactory.KnownSongHash);
+        using var server = MetadataOnly(TestApiFactory.KnownSongHash);
         using var client = server.CreateClient();
         using var form = new MultipartFormDataContent();
         form.Add(new ByteArrayContent([1]), "replayFile", "test.replay");
+        form.Add(new ByteArrayContent([1]), "scoringChart", "scoring.bin");
         form.Add(JsonContent.Create(new[] { new { accountId = "alice", token = "test-session" } }), "participants");
 
         using var response = await client.PostAsync("/submissions", form, _token);
-        await AssertProblem(response, HttpStatusCode.BadRequest, "replay_only_required");
+        await AssertProblem(response, HttpStatusCode.BadRequest, "invalid_form");
         Assert.DoesNotContain("test-session", await response.Content.ReadAsStringAsync(_token));
     }
 
     [Fact]
     public async Task LocalAnalysisRequiresMultipartEvenForFormFields()
     {
-        using var server = Configure(TestApiFactory.KnownSongHash);
+        using var server = MetadataOnly(TestApiFactory.KnownSongHash);
         using var client = server.CreateClient();
-        using var content = new FormUrlEncodedContent([new("reqType", "replayOnly")]);
+        using var content = new FormUrlEncodedContent([new("replayFile", "invalid")]);
         using var response = await client.PostAsync("/submissions", content, _token);
         await AssertProblem(response, HttpStatusCode.UnsupportedMediaType, "multipart_required");
     }
 
-    private async Task<JsonElement> AssertProblem(HttpResponseMessage response, HttpStatusCode status, string code, bool retryable = false)
+    private async Task<JsonElement> AssertProblem(HttpResponseMessage response, HttpStatusCode status, string code,
+        bool retryable = false, string field = "replayFile")
     {
         Assert.Equal(status, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -269,7 +270,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         Assert.Equal(retryable, problem.GetProperty("retryable").GetBoolean());
         if (status == HttpStatusCode.BadRequest)
         {
-            Assert.Equal(code, problem.GetProperty("errors").GetProperty("replayFile")[0].GetString());
+            Assert.Equal(code, problem.GetProperty("errors").GetProperty(field)[0].GetString());
         }
         return problem;
     }
@@ -310,7 +311,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         var (ok, saved) = ReplayIO.TrySerialize(_root.FullName, song, scenario == "speed" ? .9f : 1,
             scenario == "early_save" ? 2 : 25, info.BandScore, default, pauses, false, info.Stats, data);
         Assert.True(ok);
-        using var server = Configure(song.Hash.ToString());
+        using var server = AnalysisProvider();
         using var client = server.CreateClient();
         using var response = await Upload(client, File.ReadAllBytes(saved.FilePath));
         response.EnsureSuccessStatusCode();
@@ -342,7 +343,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     }
 
     [Fact]
-    public async Task ImportedReleaseSuppliesSongStatusAndReplayChartWithoutAudio()
+    public async Task ManifestAloneSuppliesSongStatusAndVerifiesAnUploadedChart()
     {
         var song = CreateSong();
         var bytes = CreateReplay(song, 2, false, true);
@@ -350,7 +351,9 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         var release = OfficialRelease.Import(WriteProfile(), "yarn", _root.FullName, output);
         var entry = Assert.Single(release.Songs);
         Assert.Equal(song.Hash.ToString().ToLowerInvariant(), entry.SongHash);
-        Assert.Equal(2, Directory.GetFiles(Path.Combine(output, entry.SongHash)).Length);
+        Assert.Equal(Path.Combine(output, "catalog.json"), Assert.Single(Directory.GetFileSystemEntries(output)));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(_scoringChart)), entry.ScoringChartSha256);
+        File.Delete(Path.Combine(_root.FullName, "song.ini"));
         File.Delete(Path.Combine(_root.FullName, "notes.chart"));
         using var server = Activate(output);
         using var client = server.CreateClient();
@@ -379,9 +382,9 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         Assert.Equal(typeof(ReplayIO).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
             result.CoreBuild);
 
-        File.AppendAllText(Path.Combine(output, entry.SongHash, "song.ini"), "hopo_frequency = 11");
+        _scoringChart[0] ^= 1;
         using var changed = await Upload(client, bytes);
-        await AssertProblem(changed, HttpStatusCode.ServiceUnavailable, "chart_unavailable", retryable: true);
+        await AssertProblem(changed, HttpStatusCode.BadRequest, "scoring_chart_mismatch", field: "scoringChart");
     }
 
     [Fact]
@@ -405,7 +408,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         var board = Board.From(assessment);
         Assert.Empty(store.ReadBoard(board).Entries);
 
-        var request = new SubmissionIdentity(Guid.NewGuid(), board.Ruleset, SHA256.HashData(bytes), "Alice", null);
+        var request = new SubmissionIdentity(Guid.NewGuid(), board.Ruleset, SHA256.HashData(bytes), SHA256.HashData(_scoringChart), "Alice", null);
         store.Record(request, assessment);
         var entry = Assert.Single(new StandingsStore(database).ReadBoard(board).Entries);
         Assert.Equal(assessment.CalculatedBandScore, entry.Score);
@@ -461,23 +464,28 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         File.AppendAllText(Path.Combine(source, "song.ini"), "sustain_cutoff_threshold = 96\n");
         var after = OfficialRelease.Import(profile, "yarg", source, active);
         using var updated = Activate(active);
+        Assert.Equal(RejectionReason.ScoringChartMismatch,
+            updated.Services.GetRequiredService<ReplayVerifier>().Verify(path).Value);
+        var originalChart = _scoringChart;
+        _scoringChart = ScoringChartIO.Serialize(SongEntry.LoadChartOnly(source).LoadChart()!);
         var second = Verify(updated, path);
         Assert.Equal(first.SongHash, second.SongHash);
         Assert.Equal(before.ReleaseId, after.ReleaseId);
-        Assert.Equal(before.Songs.Single().ChartSha256, after.Songs.Single().ChartSha256);
-        Assert.NotEqual(before.Songs.Single().IniSha256, after.Songs.Single().IniSha256);
+        Assert.NotEqual(before.Songs.Single().ScoringChartSha256, after.Songs.Single().ScoringChartSha256);
         Assert.Equal(ManifestDigest(active), second.CatalogManifestSha256);
         Assert.NotEqual(first.CatalogManifestSha256, second.CatalogManifestSha256);
         Assert.True(second.CalculatedPlayerTotal < first.CalculatedPlayerTotal);
         Assert.False(second.ScoreVerified);
 
         // An already-open host cannot silently switch to the replacement files.
-        Assert.Equal(VerificationFailure.ChartUnavailable,
+        Assert.Equal(RejectionReason.ScoringChartMismatch,
             original.Services.GetRequiredService<ReplayVerifier>().Verify(path).Value);
         Assert.Equal(ManifestDigest(previous), ReplayVerification.From(first).CatalogManifestSha256);
 
         Directory.Move(active, Path.Combine(_root.FullName, "updated"));
         Directory.Move(previous, active);
+        _scoringChart = originalChart;
+        Assert.True(Verify(original, path).ScoreVerified);
         using var rollback = Activate(active);
         var restored = Verify(rollback, path);
         Assert.True(restored.ScoreVerified);
@@ -485,8 +493,11 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
         Assert.Equal(first.CalculatedPlayerTotal, restored.CalculatedPlayerTotal);
     }
 
-    private static PerformanceAssessment Verify(WebApplicationFactory<Program> server, string path) =>
-        Assert.IsType<PerformanceAssessment>(server.Services.GetRequiredService<ReplayVerifier>().Verify(path).Value);
+    private PerformanceAssessment Verify(WebApplicationFactory<Program> server, string path)
+    {
+        File.WriteAllBytes(SubmissionFiles.ChartPath(path), _scoringChart);
+        return Assert.IsType<PerformanceAssessment>(server.Services.GetRequiredService<ReplayVerifier>().Verify(path).Value);
+    }
 
     private static string ManifestDigest(string directory) =>
         Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(directory, "catalog.json"))));
@@ -515,36 +526,49 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     }
 
     [Theory]
-    [InlineData("song.ini")]
-    [InlineData("notes.chart")]
-    [InlineData("profile.json")]
-    public void ReleaseValidationRejectsChangedFiles(string name)
+    [InlineData("digest")]
+    [InlineData("version")]
+    [InlineData("duplicate")]
+    public void ReleaseValidationRejectsInvalidPins(string failure)
     {
         CreateSong();
-        var output = Path.Combine(_root.FullName, "release");
-        var release = OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, output);
-        var folder = name == "profile.json" ? output : Path.Combine(output, release.Songs.Single().SongHash);
-        File.AppendAllText(Path.Combine(folder, name), " ");
-        Assert.Throws<InvalidDataException>(() => OfficialRelease.Open(output));
+        var release = OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, Release);
+        var song = Assert.Single(release.Songs);
+        var invalid = failure switch
+        {
+            "digest" => release with { Songs = [song with { ScoringChartSha256 = "invalid" }] },
+            "version" => release with { ScoringChartVersion = ScoringChartIO.Version + 1 },
+            _ => release with { Songs = [song, song] }
+        };
+        File.WriteAllBytes(Path.Combine(Release, "catalog.json"),
+            JsonSerializer.SerializeToUtf8Bytes(invalid, CatalogJsonContext.Default.OfficialRelease));
+        Assert.Throws<InvalidDataException>(() => OfficialRelease.Open(Release));
     }
 
-    private WebApplicationFactory<Program> Configure(string hash) =>
+    private WebApplicationFactory<Program> AnalysisProvider()
+    {
+        OfficialRelease.Import(WriteProfile(), "yarg", _root.FullName, Release);
+        return Activate(Release);
+    }
+
+    private WebApplicationFactory<Program> MetadataOnly(string hash) =>
         factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Leaderboards:EnableReplayVerification", "true");
             builder.ConfigureServices(services => services.PostConfigure<OfficialSongCatalogOptions>(options =>
             {
-                options.ChartDirectory = _root.FullName;
                 options.Songs[0].SongHash = hash;
             }));
         });
 
-    private async Task<HttpResponseMessage> Upload(HttpClient client, byte[] bytes, bool extraFile = false)
+    private async Task<HttpResponseMessage> Upload(HttpClient client, byte[] bytes, bool omitChart = false)
     {
         using var form = new MultipartFormDataContent();
-        form.Add(new StringContent("replayOnly"), "reqType");
         form.Add(new ByteArrayContent(bytes), "replayFile", "test.replay");
-        if (extraFile) form.Add(new ByteArrayContent([1]), "chartFile", "notes.chart");
+        if (!omitChart)
+        {
+            form.Add(new ByteArrayContent(_scoringChart), "scoringChart", "scoring.bin");
+        }
         return await client.PostAsync("/submissions", form, _token);
     }
 
@@ -590,6 +614,7 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
     {
         var manager = new EngineManager();
         var chart = song.LoadChart()!;
+        _scoringChart = ScoringChartIO.Serialize(chart);
         GameInput[] inputs =
         [
             GameInput.Create(.95, GuitarAction.Fret1, true),

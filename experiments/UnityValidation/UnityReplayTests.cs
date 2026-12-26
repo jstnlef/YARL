@@ -271,9 +271,17 @@ namespace YARG.Tests.EditMode
                     Assert.That(data.Frames[i].Profile.CurrentInstrument, Is.EqualTo(live.CurrentInstrument));
                     Assert.That(data.Frames[i].Profile.InputCalibrationMilliseconds, Is.EqualTo(live.InputCalibrationMilliseconds));
                 }
+                var scoring = ScoringChartIO.Serialize(chart);
+                File.WriteAllBytes(Path.Combine(folder, "scoring.bin"), scoring);
                 foreach (int rate in new[] { 30, 60, 120, 144 })
                 {
-                    var results = ReplayAnalyzer.AnalyzeReplay(song.LoadChart(), info, data, rate);
+                    Check(song.LoadChart(), rate);
+                    Check(ScoringChartIO.Deserialize(scoring), rate);
+                }
+
+                void Check(SongChart source, int rate)
+                {
+                    var results = ReplayAnalyzer.AnalyzeReplay(source, info, data, rate);
                     Assert.That(results.Length, Is.EqualTo(count));
                     for (int i = 0; i < count; i++)
                     {

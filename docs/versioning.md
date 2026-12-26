@@ -1,6 +1,6 @@
 # Proposed leaderboard version policy
 
-The local pilot accepts **replay 22 and engine 10** under `official-default-v1`. The ruleset name identifies a scoring policy in this prototype.
+The local pilot accepts **replay 22, engine 10 and scoring chart v1** under `official-default-v1`. The ruleset name identifies a scoring policy in this prototype.
 
 **Proposed policy.** Accept one version pair at a time, with a hard cutoff for new submissions and no historical backfill. Keep scores together while performances remain comparable. The team still needs to review how a cutoff affects attempts completed offline before an upgrade.
 
@@ -9,6 +9,7 @@ The local pilot accepts **replay 22 and engine 10** under `official-default-v1`.
 | Change | Decision |
 | --- | --- |
 | HTTP contract | Keep additive fields in API v1. Reserve a new API major for a change that would break an existing client. Clients can still browse when their replay version is unsupported. |
+| Scoring chart format | Provider API v1 requires ScoringChartIO v1. Regenerate the manifest if the canonical bytes change. A new encoding needs an explicit client and provider rollout. |
 | Replay format or engine version | Review the pair together before deployment. A serialization change alone can leave standings intact. A reader that understands an old file does not establish that its score is comparable. |
 | Validator or Core build | Record both builds for each assessment. Keep the ruleset for changes that preserve eligibility, points and references. Review scoring changes even when the engine number stays fixed. |
 | Scoring or competition rules | Start a new ruleset when a change makes performances incomparable. Examples include a new multiplier, a materially different Expert bot strategy or a newly permitted scoring modifier. Preserve the previous board and its original results. A new ruleset does not reopen a replay that already has a final decision. |
@@ -32,4 +33,4 @@ These rules apply when ranked credit is enabled. The loopback pilot exercises th
 
 - Before a first upload, compare the destination's advertised pair and ruleset with the attempt. Recheck at receipt. A compatible header alone cannot authorize a submission. Respect the provider's upload availability and the [original account claims](ranked-replay-eligibility.md#offline-play-and-ownership).
 - If a queued attempt misses a cutoff, keep it local and explain the incompatibility. Never rewrite its header, redirect it to another provider or silently enter it under a new ruleset.
-- For an authenticated retry of a completed submission, return the stored decision before applying today's version gate. Require identical request identity, replay bytes and claims. A lost response during deployment must not change a credited result.
+- For an authenticated retry of a completed submission, return the stored decision before applying today's version gate. Require identical request identity, replay bytes, scoring chart bytes and claims. A lost response during deployment must not change a credited result.

@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
+using YARG.Core.Replays;
 using YARL.Accounts;
 using YARL.Standings;
 using YARL.Verification;
@@ -15,7 +16,7 @@ internal static class RankedSubmissionEndpoint
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapPost("/submissions", Handle)
             .RequireRateLimiting(ApiRateLimits.Ranked)
-            .WithMetadata(new RequestSizeLimitAttribute(ReplayVerifier.MaxReplayBytes + 65536));
+            .WithMetadata(new RequestSizeLimitAttribute(SubmissionFiles.MaxRequestBytes));
 
     private static async Task<IResult> Handle(HttpRequest request, SubmissionAuthentication authentication,
         RankedSubmission submissions, AccountStore accounts, CancellationToken token)
@@ -39,20 +40,13 @@ internal static class RankedSubmissionEndpoint
             return ApiProblems.Error(415, "multipart_required");
         }
 
-        var path = Path.GetTempFileName();
-        try
+        using var files = new SubmissionFiles();
+        var upload = await Read(request.Body, boundary, authentication, key, files.ReplayPath, token);
+        return upload switch
         {
-            var upload = await Read(request.Body, boundary, authentication, key, path, token);
-            return upload switch
-            {
-                IResult error => error,
-                SubmissionIdentity identity => Respond(await submissions.Evaluate(identity, path, token), accounts)
-            };
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+            IResult error => error,
+            SubmissionIdentity identity => Respond(await submissions.Evaluate(identity, files.ReplayPath, token), accounts)
+        };
     }
 
     private static IResult Respond(SubmissionOutcome outcome, AccountStore accounts) => outcome switch
@@ -74,14 +68,13 @@ internal static class RankedSubmissionEndpoint
     private static async Task<Upload> Read(Stream body, string boundary, SubmissionAuthentication authentication,
         Guid key, string path, CancellationToken token)
     {
-        await using var output = File.OpenWrite(path);
         try
         {
-            return await ReadParts(new MultipartReader(boundary, body), authentication, key, output, token);
+            return await ReadParts(new MultipartReader(boundary, body), authentication, key, path, token);
         }
         catch (BadHttpRequestException ex) when (ex.StatusCode == 413)
         {
-            return ApiProblems.Error(413, "replay_too_large");
+            return ApiProblems.Error(413, "submission_too_large");
         }
         catch (InvalidDataException)
         {
@@ -95,12 +88,13 @@ internal static class RankedSubmissionEndpoint
     }
 
     private static async Task<Upload> ReadParts(MultipartReader reader, SubmissionAuthentication authentication,
-        Guid key, Stream output, CancellationToken token)
+        Guid key, string path, CancellationToken token)
     {
         var fields = new HashSet<string>(StringComparer.Ordinal);
         AuthenticatedRoster? roster = null;
         string? ruleset = null;
         byte[]? digest = null;
+        byte[]? chartDigest = null;
         while (await reader.ReadNextSectionAsync(token) is { } section)
         {
             if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition) ||
@@ -137,25 +131,24 @@ internal static class RankedSubmissionEndpoint
                 case "ruleset":
                     ruleset = Encoding.UTF8.GetString((await Field(section.Body, 1024, token)).Span);
                     break;
-                case "reqType":
-                    if (!(await Field(section.Body, 32, token)).Span.SequenceEqual("replayOnly"u8))
-                    {
-                        return ApiProblems.Error(400, "replay_only_required");
-                    }
-                    break;
                 case "gameVersion":
                     await Field(section.Body, 1024, token);
                     break;
                 case "replayFile":
+                case "scoringChart":
                     if (!MediaTypeHeaderValue.TryParse(section.ContentType, out var fileType) ||
                         !fileType.MediaType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase))
                     {
                         return ApiProblems.Error(400, "invalid_form");
                     }
-                    switch (await SaveReplay(section.Body, output, token))
+                    bool chart = name == "scoringChart";
+                    switch (await SaveFile(section.Body, path, chart, token))
                     {
                         case IResult error:
                             return error;
+                        case byte[] sha256 when chart:
+                            chartDigest = sha256;
+                            break;
                         case byte[] sha256:
                             digest = sha256;
                             break;
@@ -166,11 +159,11 @@ internal static class RankedSubmissionEndpoint
             }
         }
 
-        if (roster == null || string.IsNullOrWhiteSpace(ruleset) || digest == null)
+        if (roster == null || string.IsNullOrWhiteSpace(ruleset) || digest == null || chartDigest == null)
         {
             return ApiProblems.Error(400, "invalid_form");
         }
-        return new SubmissionIdentity(key, ruleset, digest, roster.Accounts);
+        return new SubmissionIdentity(key, ruleset, digest, chartDigest, roster.Accounts);
     }
 
     private static async Task<ReadOnlyMemory<byte>> Field(Stream stream, int limit, CancellationToken token)
@@ -184,10 +177,13 @@ internal static class RankedSubmissionEndpoint
         return buffer.AsMemory(0, size);
     }
 
-    private union SavedReplay(byte[], IResult);
+    private union SavedFile(byte[], IResult);
 
-    private static async Task<SavedReplay> SaveReplay(Stream body, Stream output, CancellationToken token)
+    private static async Task<SavedFile> SaveFile(Stream body, string replayPath, bool chart, CancellationToken token)
     {
+        var limit = chart ? ScoringChartIO.MaxBytes : ReplayVerifier.MaxReplayBytes;
+        var path = chart ? SubmissionFiles.ChartPath(replayPath) : replayPath;
+        await using var output = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[65536];
         var total = 0;
@@ -195,9 +191,9 @@ internal static class RankedSubmissionEndpoint
         while ((count = await body.ReadAsync(buffer, token)) > 0)
         {
             total += count;
-            if (total > ReplayVerifier.MaxReplayBytes)
+            if (total > limit)
             {
-                return ApiProblems.Error(413, "replay_too_large");
+                return ApiProblems.Error(413, chart ? "scoring_chart_too_large" : "replay_too_large");
             }
             sha.AppendData(buffer, 0, count);
             try

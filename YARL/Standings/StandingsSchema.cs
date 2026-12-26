@@ -7,6 +7,7 @@ internal static class StandingsSchema
             id INTEGER PRIMARY KEY,
             request_key TEXT NOT NULL UNIQUE,
             replay_sha256 TEXT NOT NULL UNIQUE,
+            scoring_chart_sha256 TEXT NOT NULL,
             submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             song_hash TEXT NOT NULL,
             ruleset TEXT NOT NULL,

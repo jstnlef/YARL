@@ -27,6 +27,7 @@
 
     <ItemGroup>
         <Compile Remove="WorkerStub/**/*.cs" />
+        <Compile Include="../experiments/ProviderClient/SubmissionRequest.cs" Link="Api/SubmissionRequest.cs" />
         <ProjectReference Include="WorkerStub/WorkerStub.csproj" />
         <ProjectReference Include="..\YARL\YARL.csproj" />
     </ItemGroup>

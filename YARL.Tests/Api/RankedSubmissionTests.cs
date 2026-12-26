@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using YARG.Core;
+using YARG.Core.Replays;
 using YARL.Accounts;
 using YARL.Api;
 using YARL.Catalog;
@@ -40,7 +41,8 @@ public sealed partial class ReplayVerificationTests
     }
 
     private async Task<HttpResponseMessage> Submit(HttpClient client, Guid key, byte[] bytes, byte[] claims,
-        string ruleset = Ruleset, bool fileFirst = false, Action<MultipartFormDataContent>? change = null)
+        string ruleset = Ruleset, bool fileFirst = false, Action<MultipartFormDataContent>? change = null,
+        bool omitChart = false)
     {
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(bytes);
@@ -49,11 +51,16 @@ public sealed partial class ReplayVerificationTests
         {
             form.Add(file, "replayFile", "attempt.replay");
         }
+        if (!omitChart)
+        {
+            var chart = new ByteArrayContent(_scoringChart);
+            chart.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            form.Add(chart, "scoringChart", "scoring.bin");
+        }
         var participants = new ByteArrayContent(claims);
         participants.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         form.Add(participants, "participants");
         form.Add(new StringContent(ruleset), "ruleset");
-        form.Add(new StringContent("replayOnly"), "reqType");
         if (!fileFirst)
         {
             form.Add(file, "replayFile", "attempt.replay");
@@ -123,7 +130,7 @@ public sealed partial class ReplayVerificationTests
 
         var renewed = accounts.Login("Bob", password)!;
         accounts.Update(renewed.Token, "Robert");
-        File.Delete(Path.Combine(Release, hash, "notes.chart"));
+        File.Delete(Path.Combine(Release, "catalog.json"));
         var retry = await Receipt(await Submit(client, key, bytes, Claims(alice, null, renewed),
             fileFirst: true, change: form => form.Add(new StringContent("next"), "gameVersion")), "credited");
         Assert.Equal(data.GetProperty("submissionId").GetString(), retry.GetProperty("submissionId").GetString());
@@ -209,6 +216,11 @@ public sealed partial class ReplayVerificationTests
         {
             await Submit(client, Guid.Empty, bytes, claims),
             await Submit(client, key, [], claims),
+            await Submit(client, key, bytes, claims, omitChart: true),
+            await Submit(client, key, bytes, claims, change: form =>
+                form.Add(new ByteArrayContent([1]), "scoringChart", "scoring.bin")),
+            await Submit(client, key, bytes, claims, omitChart: true, change: form =>
+                form.Add(new StringContent("wrong type"), "scoringChart")),
             await Submit(client, key, bytes, new byte[16385]),
             await Submit(client, key, bytes, claims, change: form => form.Add(new StringContent("[]"), "participants")),
             await Submit(client, key, bytes, claims, change: form => form.Add(new StringContent("x"), "extra"))
@@ -218,13 +230,18 @@ public sealed partial class ReplayVerificationTests
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(_token);
             Assert.Equal("invalid_form", json.GetProperty("code").GetString());
         }
+        var original = _scoringChart;
+        _scoringChart = new byte[ScoringChartIO.MaxBytes + 1];
+        await AssertProblem(await Submit(client, key, bytes, claims),
+            HttpStatusCode.RequestEntityTooLarge, "scoring_chart_too_large");
+        _scoringChart = original;
         await AssertProblem(await Submit(client, key, new byte[ReplayVerifier.MaxReplayBytes + 1], claims),
             HttpStatusCode.RequestEntityTooLarge, "replay_too_large");
         await Receipt(await Submit(client, key, bytes, claims), "credited");
     }
 
     [Fact]
-    public async Task InvalidRosterFailsBeforeLoadingChartAndMissingChartCanBeRetried()
+    public async Task InvalidRosterFailsBeforeChartValidationAndMismatchCanBeRetried()
     {
         var song = CreateSong();
         var bytes = CreateReplay(song, 1, false);
@@ -232,14 +249,12 @@ public sealed partial class ReplayVerificationTests
         using var client = server.CreateClient();
         var alice = server.Services.GetRequiredService<AccountStore>().Register("Alice", Guid.NewGuid().ToString())!;
         var key = Guid.NewGuid();
-        var path = Path.Combine(Release, song.Hash.ToString().ToLowerInvariant(), "notes.chart");
-        var chart = File.ReadAllBytes(path);
-        File.Delete(path);
+        _scoringChart[0] ^= 1;
         await AssertProblem(await Submit(client, key, bytes, Claims(alice, null)),
             HttpStatusCode.Forbidden, "invalid_claims");
         await AssertProblem(await Submit(client, key, bytes, Claims(alice)),
-            HttpStatusCode.ServiceUnavailable, "chart_unavailable", retryable: true);
-        File.WriteAllBytes(path, chart);
+            HttpStatusCode.BadRequest, "scoring_chart_mismatch", field: "scoringChart");
+        _scoringChart[0] ^= 1;
         await Receipt(await Submit(client, key, bytes, Claims(alice)), "credited");
     }
 

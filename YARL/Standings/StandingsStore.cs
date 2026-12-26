@@ -97,15 +97,16 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
             DatabaseJsonContext.Default.StringArray);
         var reasons = assessment.ReplayEligibility.Reasons;
         command.CommandText = """
-            INSERT INTO submissions (request_key, replay_sha256, song_hash, ruleset, division, competitor,
+            INSERT INTO submissions (request_key, replay_sha256, scoring_chart_sha256, song_hash, ruleset, division, competitor,
                 score, reference, rejection, manifest_sha256, replay_version, engine_version, validator_build, core_build)
-            VALUES ($key, $digest, $song, $ruleset, $division, $competitor, $score, $reference, $rejection,
+            VALUES ($key, $digest, $chart, $song, $ruleset, $division, $competitor, $score, $reference, $rejection,
                 $manifest, $replay, $engine, $validator, $core)
             ON CONFLICT(replay_sha256) DO NOTHING
             RETURNING id
             """;
         var parameters = command.Parameters;
         parameters.AddWithValue("$digest", request.ReplaySha256);
+        parameters.AddWithValue("$chart", request.ScoringChartSha256);
         parameters.AddWithValue("$song", board.Song.Value);
         parameters.AddWithValue("$ruleset", board.Ruleset);
         parameters.AddWithValue("$division", Division(board));
@@ -149,7 +150,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
     {
         using var command = db.CreateCommand();
         command.CommandText = """
-            SELECT id, replay_sha256, ruleset, song_hash, competitor, rejection
+            SELECT id, replay_sha256, ruleset, song_hash, competitor, rejection, scoring_chart_sha256
             FROM submissions WHERE request_key = $key
             """;
         command.Parameters.AddWithValue("$key", request.Key);
@@ -171,7 +172,8 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         }
 
         var id = row.GetInt64(0);
-        if (row.GetString(1) != request.ReplaySha256 || row.GetString(2) != request.Ruleset)
+        if (row.GetString(1) != request.ReplaySha256 || row.GetString(2) != request.Ruleset ||
+            row.GetString(6) != request.ScoringChartSha256)
         {
             throw new SubmissionConflictException();
         }

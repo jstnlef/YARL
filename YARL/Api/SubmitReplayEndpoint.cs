@@ -1,16 +1,15 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
+using YARG.Core.Replays;
 using YARL.Verification;
 
 namespace YARL.Api;
 
 internal static class SubmitReplayEndpoint
 {
-    private const int MaxBytes = ReplayVerifier.MaxReplayBytes;
-
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapPost("/submissions", Handle)
-            .WithMetadata(new RequestSizeLimitAttribute(MaxBytes + 65536));
+            .WithMetadata(new RequestSizeLimitAttribute(SubmissionFiles.MaxRequestBytes));
 
     private static async Task<IResult> Handle(HttpRequest request, ReplayVerifier verifier, CancellationToken token)
     {
@@ -37,42 +36,41 @@ internal static class SubmitReplayEndpoint
         }
         catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {
-            return ApiProblems.Error(413, "replay_too_large");
+            return ApiProblems.Error(413, "submission_too_large");
         }
         catch (InvalidDataException)
         {
             return ApiProblems.Invalid("replayFile", "invalid_form");
         }
-        if (form.Files.Count != 1 || form.Files["replayFile"] is not { } file ||
-            file.Length == 0 || form.Keys.Any(key => key != "reqType") ||
-            (form.ContainsKey("reqType") && form["reqType"] != "replayOnly"))
+        if (form.Files.Count != 2 || form.Files["replayFile"] is not { Length: > 0 } replay ||
+            form.Files["scoringChart"] is not { Length: > 0 } chart || form.Keys.Count != 0)
         {
-            return ApiProblems.Invalid("replayFile", "replay_only_required");
+            return ApiProblems.Invalid("replayFile", "invalid_form");
         }
-        if (file.Length > MaxBytes)
+        if (replay.Length > ReplayVerifier.MaxReplayBytes)
         {
             return ApiProblems.Error(413, "replay_too_large");
         }
-
-        var path = Path.GetTempFileName();
-        try
+        if (chart.Length > ScoringChartIO.MaxBytes)
         {
-            await using (var stream = File.OpenWrite(path))
-            {
-                await file.CopyToAsync(stream, token);
-            }
+            return ApiProblems.Error(413, "scoring_chart_too_large");
+        }
 
-            return verifier.Verify(path) switch
-            {
-                PerformanceAssessment assessment =>
-                    TypedResults.Ok(ApiEnvelope<ReplayVerification>.Ok(ReplayVerification.From(assessment))),
-                RejectionReason reason => ReplayProblems.Invalid(reason),
-                VerificationFailure failure => ReplayProblems.Failure(failure)
-            };
-        }
-        finally
+        using var files = new SubmissionFiles();
+        await Save(replay, files.ReplayPath, token);
+        await Save(chart, SubmissionFiles.ChartPath(files.ReplayPath), token);
+        return verifier.Verify(files.ReplayPath) switch
         {
-            File.Delete(path);
-        }
+            PerformanceAssessment assessment =>
+                TypedResults.Ok(ApiEnvelope<ReplayVerification>.Ok(ReplayVerification.From(assessment))),
+            RejectionReason reason => ReplayProblems.Invalid(reason),
+            VerificationFailure failure => ReplayProblems.Failure(failure)
+        };
+    }
+
+    private static async Task Save(IFormFile file, string path, CancellationToken token)
+    {
+        await using var stream = File.OpenWrite(path);
+        await file.CopyToAsync(stream, token);
     }
 }

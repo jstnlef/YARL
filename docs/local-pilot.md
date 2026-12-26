@@ -60,16 +60,17 @@ Leaderboards__EnableReplayVerification=true \
   "$pilot/server/YARL" --urls http://127.0.0.1:5080
 ```
 
-In the second terminal, use a trusted recording for a chart in this release. The [Unity experiment](../experiments/UnityValidation/README.md) produces matching recordings. Omit account credentials and submission keys.
+In the second terminal, use a trusted recording for a chart in this release. The [Unity experiment](../experiments/UnityValidation/README.md) produces each recording and its matching `scoring.bin`. Omit account credentials and submission keys.
 
 ```sh
-curl -fsS -F reqType=replayOnly -F 'replayFile=@/absolute/path/to/song.replay' \
+curl -fsS -F 'replayFile=@/absolute/path/to/song.replay' \
+  -F 'scoringChart=@/absolute/path/to/scoring.bin;type=application/octet-stream' \
   http://127.0.0.1:5080/submissions
 ```
 
 Analysis never records a standing. `scoreVerified` answers whether playback agreed with the recording. `replayEligibility` covers the rules the file can establish. Even when both checks pass, overall `eligibility` remains `indeterminate` because the recording cannot prove ownership or completion.
 
-For a separate analysis-only experiment with a trusted local library, configure `Leaderboards:OfficialSongCatalog:ChartDirectory` and a `Songs` allowlist of chart hashes and source families. This mode lacks an imported manifest. Use an imported release for comparisons between builds.
+The server needs only the imported manifest. A metadata-only entry allows browsing but cannot authorize verification. A chart digest mismatch leaves the attempt undecided.
 
 ## Test ranked submissions
 

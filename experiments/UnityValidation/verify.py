@@ -23,7 +23,8 @@ def verify(url, folder, manifest_sha256, song_hashes):
     replay, = folder.glob("*.replay")
     live = [list(map(int, row.split(","))) for row in (folder / "live.csv").read_text().splitlines()]
     response = subprocess.check_output([
-        "curl", "-fsS", "--max-time", "30", "-F", "reqType=replayOnly",
+        "curl", "-fsS", "--max-time", "30",
+        "-F", f"scoringChart=@{folder / 'scoring.bin'};type=application/octet-stream",
         "-F", f"replayFile=@{replay}", url + "/submissions"
     ])
     result = json.loads(response)["data"]
@@ -64,6 +65,8 @@ def main(executable, recordings):
         release = Path(temp) / "release"
         subprocess.run([executable, "catalog", "import", HERE / "profile.json", "yarg",
                         recordings / "charts", release], check=True)
+        if list(release.iterdir()) != [release / "catalog.json"]:
+            raise RuntimeError("Expected a manifest-only release")
         env = dict(os.environ, ASPNETCORE_ENVIRONMENT="Development",
                    Leaderboards__EnableReplayVerification="true",
                    Leaderboards__OfficialSongCatalog__ReleaseDirectories__0=str(release))

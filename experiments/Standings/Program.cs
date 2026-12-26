@@ -108,7 +108,7 @@ static void Run(string path, bool band, int attempts, int competitors, int board
     SubmissionIdentity Request()
     {
         var key = Guid.NewGuid();
-        return new(key, board.Ruleset, SHA256.HashData(key.ToByteArray()),
+        return new(key, board.Ruleset, SHA256.HashData(key.ToByteArray()), new byte[32],
             band ? [Account(0), Account(1), null] : [Account(0)]);
     }
 
@@ -268,9 +268,9 @@ static Result[] Seed(string path, Board board, int attempts, int competitors, in
             WITH RECURSIVE sequence(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM sequence WHERE n+1 < $rows),
             attempts AS (SELECT n, n / $boards AS turn, n % $boards AS song FROM sequence),
             runs AS (SELECT *, 2*(turn % $competitors) AS player, 100000 + ((turn * 7919) % 95000) AS points FROM attempts)
-            INSERT INTO submissions(request_key,replay_sha256,song_hash,ruleset,division,competitor,score,
+            INSERT INTO submissions(request_key,replay_sha256,scoring_chart_sha256,song_hash,ruleset,division,competitor,score,
                 reference,manifest_sha256,replay_version,engine_version,validator_build,core_build)
-            SELECT printf('00000000-0000-0000-0000-%012x',n), printf('%064x',n), printf('%040x',song), $ruleset, $division,
+            SELECT printf('00000000-0000-0000-0000-%012x',n), printf('%064x',n), printf('%064x',song), printf('%040x',song), $ruleset, $division,
                 CASE WHEN $band THEN json_array(null,printf('%032x',player),printf('%032x',player+1))
                      ELSE json_array(printf('%032x',player)) END,
                 CASE WHEN $band THEN 3 * points ELSE points END,
@@ -338,7 +338,7 @@ static void CompareWrites(string directory, bool band, int boards)
         var player = random.Next(competitors) * 2;
         var bytes = new byte[16];
         random.NextBytes(bytes);
-        var request = new SubmissionIdentity(new Guid(bytes), baseAssessment.Validator.Ruleset, SHA256.HashData(bytes),
+        var request = new SubmissionIdentity(new Guid(bytes), baseAssessment.Validator.Ruleset, SHA256.HashData(bytes), new byte[32],
             band ? [Account(player), Account(player + 1), null] : [Account(player)]);
         return (Request: request, Assessment: songs[i % boards]);
     }).ToArray();

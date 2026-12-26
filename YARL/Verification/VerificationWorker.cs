@@ -127,17 +127,17 @@ internal sealed class VerificationWorker(SongCatalog catalog, ValidatorVersion v
         return info;
     }
 
-    // The worker asks for exactly one chart after decoding. Never rescan or reactivate the release per upload.
+    // The worker asks for exactly one trusted pin after decoding. Never rescan or reactivate the release per upload.
     private async Task<VerificationOutcome> Exchange(Process process, int players, CancellationToken token)
     {
         var input = process.StandardOutput.BaseStream;
         var frame = await ReadFrame(input, token);
         SongHash hash = default;
-        ReleaseChart? source = null;
+        ChartPin? source = null;
         if (frame.Length == 40 && SongHash.TryParse(Encoding.ASCII.GetString(frame), out hash))
         {
-            source = catalog.Find(hash)?.Source;
-            var chart = source == null ? "null" : JsonSerializer.Serialize(source, WorkerJson.Default.ReleaseChart);
+            source = catalog.FindPin(hash);
+            var chart = source == null ? "null" : JsonSerializer.Serialize(source, WorkerJson.Default.ChartPin);
             await process.StandardInput.WriteLineAsync(chart.AsMemory(), token);
             process.StandardInput.Close();
             frame = await ReadFrame(input, token);
@@ -188,12 +188,10 @@ internal sealed class VerificationWorker(SongCatalog catalog, ValidatorVersion v
     {
         using var output = Console.OpenStandardOutput();
         Console.SetOut(TextWriter.Null);
-        CatalogEntry? Resolve(SongHash hash)
+        ChartPin? Resolve(SongHash hash)
         {
             Send(output, Encoding.ASCII.GetBytes(hash.Value));
-            var source = JsonSerializer.Deserialize(Console.ReadLine()!, WorkerJson.Default.ReleaseChart);
-            return source == null ? null : new CatalogEntry(new SongMetadata(hash, source.Chart.Title, ""),
-                source.Load, source);
+            return JsonSerializer.Deserialize(Console.ReadLine()!, WorkerJson.Default.ChartPin);
         }
 
         WorkerReply reply = ReplayVerifier.Verify(path, players, Resolve, ValidatorVersion.ForCurrentBuild(),
@@ -212,5 +210,5 @@ internal sealed record WorkerReply(PerformanceAssessment? Assessment = null, Rej
 
 [JsonSourceGenerationOptions(IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(WorkerReply))]
-[JsonSerializable(typeof(ReleaseChart))]
+[JsonSerializable(typeof(ChartPin))]
 internal partial class WorkerJson : JsonSerializerContext;

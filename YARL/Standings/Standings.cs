@@ -13,19 +13,23 @@ internal sealed class SubmissionIdentity
     public Guid Key { get; }
     public string Ruleset { get; }
     public string ReplaySha256 { get; }
+    public string ScoringChartSha256 { get; }
     public ImmutableArray<string?> Accounts { get; }
 
-    public SubmissionIdentity(Guid key, string ruleset, ReadOnlySpan<byte> replaySha256, params ImmutableArray<string?> accounts)
+    public SubmissionIdentity(Guid key, string ruleset, ReadOnlySpan<byte> replaySha256,
+        ReadOnlySpan<byte> scoringChartSha256, params ImmutableArray<string?> accounts)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ruleset);
-        if (key == Guid.Empty || replaySha256.Length != SHA256.HashSizeInBytes || !ValidRoster(accounts))
+        if (key == Guid.Empty || replaySha256.Length != SHA256.HashSizeInBytes ||
+            scoringChartSha256.Length != SHA256.HashSizeInBytes || !ValidRoster(accounts))
         {
-            throw new ArgumentException("A submission requires a key, a replay digest and a valid roster.");
+            throw new ArgumentException("A submission requires a key, replay and scoring chart digests and a valid roster.");
         }
 
         Key = key;
         Ruleset = ruleset;
         ReplaySha256 = Convert.ToHexStringLower(replaySha256);
+        ScoringChartSha256 = Convert.ToHexStringLower(scoringChartSha256);
         Accounts = accounts;
     }
 

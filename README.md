@@ -1,12 +1,12 @@
 # YARL
 
-YARL is a proposed leaderboard pilot for [YARG](https://github.com/YARC-Official/YARG). The .NET 11 service verifies replay files against a trusted catalog of charts and serves solo and band standings over HTTP. It runs locally and uses the same scoring engine as the game.
+YARL is a proposed leaderboard pilot for [YARG](https://github.com/YARC-Official/YARG). The .NET 11 service verifies performances against a trusted release manifest and serves solo and band standings over HTTP. It runs locally and uses the same scoring engine as the game.
 
 ## How a score reaches the board
 
-YARL looks up the song in its own catalog and uses [YARG.Core](https://github.com/YARC-Official/YARG.Core) to play back the recorded inputs. It compares each player's points and shared bonuses with the replay. Checking each player matters because two scoring errors can cancel out in the band total.
+Each submission includes the replay and the complete scoring chart for one song. YARL checks the chart against the digest in the release manifest, then uses [YARG.Core](https://github.com/YARC-Official/YARG.Core) to play back the recorded inputs. It compares each player's points and shared bonuses with the replay. Checking each player matters because two scoring errors can cancel out in the band total.
 
-In ranked mode, YARL authenticates each linked account, checks the performance against the pilot rules and records the decision in SQLite. Each board shows one best result per competitor. Retrying a submission returns the original decision, even if the standings have changed since then.
+The server keeps the manifest and discards both uploaded files after the request. In ranked mode, YARL authenticates each linked account, checks the performance against the pilot rules and records the decision in SQLite. Each board shows one best result per competitor. Retrying a submission returns the original decision, even if the standings have changed since then.
 
 - **Solo** players compete on points for the same song, gameplay mode, chart part and difficulty. For example, playing a guitar chart on keys puts the score on a separate board from playing it on guitar.
 - **Bands** share one board per song and ruleset. YARL compares the band's total with an Expert bot performance using the same parts. Repeated instruments and guests count toward both totals. Only linked players receive credit.

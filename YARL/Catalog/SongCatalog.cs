@@ -1,19 +1,14 @@
 using Microsoft.Extensions.Options;
-using YARG.Core.Chart;
-using YARG.Core.Song;
-using YARG.Core.Song.Cache;
 
 namespace YARL.Catalog;
 
 internal sealed class SongCatalog
 {
-    private readonly IReadOnlyDictionary<string, CatalogEntry> _songs;
-    private readonly Lazy<SongCache?> _charts;
+    private readonly IReadOnlyDictionary<string, SongMetadata> _songs;
 
     public SongCatalog(IOptions<OfficialSongCatalogOptions> options)
     {
-        _charts = new(() => Scan(options.Value.ChartDirectory));
-        var songs = new Dictionary<string, CatalogEntry>(StringComparer.OrdinalIgnoreCase);
+        var songs = new Dictionary<string, SongMetadata>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var song in options.Value.Songs)
         {
@@ -27,9 +22,7 @@ internal sealed class SongCatalog
                 throw new InvalidOperationException($"Configured official song '{song.SongHash}' is missing a source family.");
             }
 
-            var hash = HashWrapper.FromString(songHash.Value);
-            var metadata = new SongMetadata(songHash, song.DisplayName, song.SourceFamily);
-            songs.Add(songHash.Value, new CatalogEntry(metadata, () => LoadLocalChart(hash)));
+            songs.Add(songHash.Value, new SongMetadata(songHash, song.DisplayName, song.SourceFamily));
         }
 
         var profiles = new HashSet<Guid>();
@@ -41,38 +34,18 @@ internal sealed class SongCatalog
                 throw new InvalidDataException($"Multiple releases configured for profile {profileId}.");
             }
             foreach (var entry in entries)
-                if (!songs.TryAdd(entry.Metadata.SongHash.Value, entry))
-                    throw new InvalidDataException($"Duplicate official chart hash {entry.Metadata.SongHash}.");
+            {
+                if (!songs.TryAdd(entry.SongHash.Value, entry))
+                {
+                    throw new InvalidDataException($"Duplicate official chart hash {entry.SongHash}.");
+                }
+            }
         }
 
         _songs = songs;
     }
 
-    public SongMetadata? Describe(SongHash hash) => Find(hash)?.Metadata;
+    public SongMetadata? Describe(SongHash hash) => _songs.GetValueOrDefault(hash.Value);
 
-    public CatalogEntry? Find(SongHash hash) => _songs.GetValueOrDefault(hash.Value);
-
-    private static SongCache? Scan(string? directory)
-    {
-        if (!Directory.Exists(directory)) return null;
-
-        var temp = Directory.CreateTempSubdirectory();
-        try
-        {
-            return CacheHandler.RunScan(false, Path.Combine(temp.FullName, "cache.bin"),
-                Path.Combine(temp.FullName, "bad.txt"), false, [Path.GetFullPath(directory)]);
-        }
-        finally
-        {
-            temp.Delete(true);
-        }
-    }
-
-    private SongChart? LoadLocalChart(HashWrapper hash)
-    {
-        if (_charts.Value is not { } charts || !charts.Entries.TryGetValue(hash, out var matches) || matches.Count != 1)
-            return null;
-
-        return matches[0].LoadChart();
-    }
+    public ChartPin? FindPin(SongHash hash) => Describe(hash)?.Pin;
 }

@@ -19,15 +19,15 @@ Treat the configured base URL, including any path prefix, as one destination. Ap
 | Browse bands | Also require `supportsBand`. |
 | Sign in or update a profile | `supportsAccounts`. Registration additionally needs `supportsAccountRegistration`. |
 | See my standings | Both read and account capabilities plus a valid session. |
-| Submit | Account and replay upload capabilities, matching [versions and ruleset](versioning.md), eligible song, `submissionAllowed`, and a valid session for each linked participant. Bands also require band support. |
+| Submit | Account and replay upload capabilities, matching [versions and ruleset](versioning.md), eligible song, `submissionAllowed`, permission to share the [scoring chart](#scoring-chart) and a valid session for each linked participant. Bands also require band support. |
 
 In YARL, eligibility describes the active catalog. Upload availability can change independently of that catalog.
 
 | Song status | What the client can show |
 | --- | --- |
 | `songEligible: false` | The provider has no board for this hash. YARL returns `not_in_official_catalog` even when uploads are paused. |
-| `songEligible: true`, `submissionAllowed: false` | The song is recognized. Show standings when reads are enabled. YARL reports `replay_upload_disabled` for submissions. |
-| `submissionAllowed: true` | The provider accepts submissions for this song. Still check the attempt, versions and accounts. |
+| `songEligible: true`, `submissionAllowed: false` | The song meets the content policy. Show existing standings when reads are enabled. YARL reports `replay_upload_disabled` for submissions. |
+| `submissionAllowed: true` | The attempt, versions and accounts still need to qualify. |
 
 ## Browse standings
 
@@ -69,9 +69,9 @@ Sessions expire 30 days after issue. Signing in again leaves other sessions inta
 
 ### One request for solo and band play
 
-Under the [proposed offline workflow](ranked-replay-eligibility.md#offline-play-and-ownership), the game keeps the original destination, ruleset, ordered claims and replay bytes together with one submission UUID.
+Under the [proposed offline workflow](ranked-replay-eligibility.md#offline-play-and-ownership), the game keeps the original destination, ruleset, ordered claims, replay and scoring chart together with one submission UUID.
 
-At upload, resolve the current session for each linked account at that destination. Send one multipart `POST /submissions` with the UUID in `Idempotency-Key`. Send the original bytes as `replayFile` with type `application/octet-stream`, the `ruleset` and one `application/json` part named `participants`. Send participants first when practical so an invalid session can stop an upload early. The pilot accepts any part order, a replay up to 32 MiB and up to 1 KiB each for the ruleset and optional `gameVersion`. The optional `reqType` field accepts only `replayOnly`. The provider authenticates everyone through `participants`. Omit the `Authorization` header.
+At upload, resolve the current session for each linked account at that destination. Send one multipart `POST /submissions` with the UUID in `Idempotency-Key`. Include `replayFile` and `scoringChart` as two `application/octet-stream` parts, the `ruleset` and one `application/json` part named `participants`. Send participants first when practical so an invalid session can stop an upload early. The pilot accepts any part order, a replay up to 32 MiB, a scoring chart up to 16 MiB and up to 1 KiB each for the ruleset and optional `gameVersion`. The provider authenticates everyone through `participants`. Omit the `Authorization` header.
 
 Solo play sends a one-element array. For Alice, a guest and Bob in replay slot order, send the following array.
 
@@ -89,11 +89,21 @@ The provider checks each token against its account and requires exactly one entr
 
 These tokens can be reused for other account actions. Keep them in the game's provider-specific session store. Exclude them from queued attempts, replay files, submission records, traces, logs and error responses. Disable request body logging for this route. Never forward a submission on redirect.
 
+### Scoring chart
+
+Every v1 submission includes the same complete scoring data for a given song, regardless of the lineup. Call `ScoringChartIO.Serialize(chart)` on the original loaded chart before applying player modifiers. The result includes timing, notes and phrases for every supported instrument and difficulty. This lets a provider reproduce unisons and the all-Expert band reference without receiving a song archive. Never attach a source file, path, audio, artwork or lyric text.
+
+Obtain permission to share the scoring data with the selected provider. For offline attempts, save the exact chart bytes alongside the replay. Keep the attempt local if either file is missing. The [example request builder](../experiments/ProviderClient/SubmissionRequest.cs) sends both in one request. Preserve the destination URL prefix and disable redirects.
+
+A provider that accepts unseen songs can return `songEligible: true` and `submissionAllowed: true` for an unknown hash. It must decide how to establish scoring identity and handle conflicts. The replay checksum identifies the source chart file and cannot be reconstructed from the scoring data. Never let an upload silently replace a trusted chart.
+
+YARL looks up that checksum in the [release manifest](official-catalog.md). The worker compares the SHA-256 digest of the uploaded chart with the trusted digest before calling `ScoringChartIO.Deserialize`. A mismatch returns `scoring_chart_mismatch` without consuming the submission key. A match lets the worker simulate the replay and check the score, eligibility and any Expert reference. Uploaded files are temporary.
+
 ### Decisions and retries
 
 If Bob's session expires, the provider returns HTTP 401 with `code: session_expired`. The `errors` object identifies each affected slot by its zero-based position, for example `{"participants[2].token": ["session_expired"]}`. Hold the entire attempt until Bob signs in again. Retry with his new token in the same position. Never drop a linked participant, replace one with a guest or switch accounts. Stop on revoked consent.
 
-YARL authenticates every linked account on each retry. Reuse the original submission key. Changing the replay bytes, ruleset or ordered account IDs (including guest positions) under that key returns `idempotency_conflict`. Renewed tokens, multipart boundaries and optional game version diagnostics can change.
+YARL authenticates every linked account on each retry. Reuse the original submission key. Changing the replay bytes, scoring chart bytes, ruleset or ordered account IDs (including guest positions) under that key returns `idempotency_conflict`. Renewed tokens, multipart boundaries and optional game version diagnostics can change.
 
 An identical retry returns its original decision even after a version cutoff. A provider can report `submission_in_progress` for a concurrent retry. Once YARL credits or rejects a recording, submitting identical bytes under another key returns HTTP 409 `replay_already_submitted` across all accounts and rulesets.
 
@@ -109,12 +119,13 @@ A successful JSON response uses `{"success": true, "data": ...}`. Application er
 
 | Status | Example codes | Client action |
 | --- | --- | --- |
-| 400 | `invalid_json`, `invalid_username`, `invalid_password`, `invalid_display_name`, `invalid_song_hash`, `invalid_board`, `invalid_cursor`, `invalid_form`, `replay_only_required`, `invalid_replay`, `unsupported_replay_version`, `unsupported_engine_version`, `not_in_official_catalog`, `invalid_speed`, `invalid_inputs`, `invalid_pause` | Correct the request or keep the attempt local. |
+| 400 | `invalid_json`, `invalid_username`, `invalid_password`, `invalid_display_name`, `invalid_song_hash`, `invalid_board`, `invalid_cursor`, `invalid_form`, `scoring_chart_mismatch`, `invalid_replay`, `unsupported_replay_version`, `unsupported_engine_version`, `not_in_official_catalog`, `invalid_speed`, `invalid_inputs`, `invalid_pause` | Correct the request or keep the attempt local. |
 | 401 | `invalid_credentials`, `session_expired` | Authenticate the original accounts again. |
 | 403 | `https_required`, `consent_revoked`, `invalid_claims`, `local_analysis_only`, `local_pilot_only`, `replay_upload_disabled` | Stop. Refresh availability before offering submission again. |
 | 404 | `board_not_found` | Show an unavailable board. |
 | 409 | `idempotency_conflict`, `replay_already_submitted`, `ruleset_changed`, `cursor_expired`, `username_taken` | Resolve the conflict. Never silently change a queued attempt. |
-| 413 / 415 | `request_too_large`, `replay_too_large`, `multipart_required` | Respect the size limit and multipart format. |
+| 413 / 415 | `request_too_large`, `replay_too_large`, `scoring_chart_too_large`, `submission_too_large`, `multipart_required` | Respect the size limit and multipart format. |
+| 422 | `scoring_chart_required` | Refresh song status. Only prepare a new upload after the provider confirms the missing requirement and no decision. |
 | 422 | `eligibility_unresolved`, `score_out_of_range`, `verification_limit` | Keep the attempt local. No ranked decision was recorded. |
 | 429 / 503 | `rate_limited`, `submission_in_progress`, `chart_unavailable`, `provider_unavailable` | Retry when marked retryable, respecting Retry-After. |
 | 500 | `verification_failed`, `simulation_failed`, `incomplete_simulation`, `reference_failed` | Report the failure. Automatic retries of the same simulation are disabled. |

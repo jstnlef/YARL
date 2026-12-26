@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using YARG.Core.Replays;
 using YARG.Core.Replays.Analyzer;
 using YARL.Catalog;
@@ -26,10 +27,10 @@ internal sealed class ReplayVerifier(
         }
     };
 
-    public VerificationOutcome Verify(string path) => Verify(path, null, catalog.Find, validator, logger);
+    public VerificationOutcome Verify(string path) => Verify(path, null, catalog.FindPin, validator, logger);
 
     internal static VerificationOutcome Verify(string path, int? expectedPlayers,
-        Func<SongHash, CatalogEntry?> find, ValidatorVersion validator, ILogger logger)
+        Func<SongHash, ChartPin?> find, ValidatorVersion validator, ILogger logger)
     {
         var (status, info, data) = ReplayIO.TryDeserialize(path, ReadOptions);
         if (status != ReplayReadResult.Valid)
@@ -61,18 +62,19 @@ internal sealed class ReplayVerifier(
         ReplayAnalyzer analyzer;
         try
         {
-            if (entry.LoadChart() is not { } loadedChart)
+            var bytes = File.ReadAllBytes(SubmissionFiles.ChartPath(path));
+            if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != entry.ScoringChartSha256)
             {
-                return VerificationFailure.ChartUnavailable;
+                return RejectionReason.ScoringChartMismatch;
             }
-            analyzer = new ReplayAnalyzer(loadedChart, info, data);
+            analyzer = new ReplayAnalyzer(ScoringChartIO.Deserialize(bytes), info, data);
             // Evaluate the original parameters before simulation mutates engine state.
             policy = RankedEligibility.Evaluate(analyzer);
             results = analyzer.Analyze();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Cannot read catalog chart for {SongHash}", hash);
+            logger.LogWarning(ex, "Cannot read submitted scoring chart for {SongHash}", hash);
             return VerificationFailure.ChartUnavailable;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

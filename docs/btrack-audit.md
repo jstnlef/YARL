@@ -58,6 +58,6 @@ For example, two Hard Pro Drums players earned 2,386,440 points on both charts. 
 
 ## Release policy
 
-Keep `ReplayInfo.SongChecksum` for chart lookup and retain the exact trusted chart, INI, validator build and ruleset used for verification. Use BTrack to help review changed releases. Require an explicit compatibility decision before carrying scores across revisions with uncertain coverage. A different BTrack can also merit review before resetting scores.
+Keep `ReplayInfo.SongChecksum` for chart lookup and retain the manifest, submitted scoring digest, validator build and ruleset used for verification. Keep the original chart and INI in the release archive. Use BTrack to help review changed releases. Require an explicit compatibility decision before carrying scores across revisions with uncertain coverage. A different BTrack can also merit review before resetting scores.
 
 Distinguish unsupported parts explicitly because `GetLeaderboardHash` silently falls back to the song checksum. Include mode, source, difficulty and effective vocal selection in the comparison. For bands also compare the full Expert reference lineup, preserving duplicate slots, and verify shared bonuses.

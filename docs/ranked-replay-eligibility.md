@@ -38,7 +38,7 @@ The pilot declines scores outside the game's signed 32-bit range. The [large-ban
 
 ## Offline play and ownership
 
-**Proposed client behavior.** People can play offline if they previously linked an account to the selected provider. At song start, capture the destination, ruleset, consent and accounts seeking credit. Link accounts to people so changing a loadout leaves a person's history intact. Only completing live play creates a queued submission. Imported files remain available for analysis. Linking later cannot claim an earlier performance.
+**Proposed client behavior.** People can play offline if they previously linked an account to the selected provider. At song start, capture the destination, ruleset, consent and accounts seeking credit. Link accounts to people so changing a loadout leaves a person's history intact. Only completing live play creates a queued submission. Save the replay and original scoring chart together when everyone has agreed to share them with that provider. Imported files remain available for analysis. Linking later cannot claim an earlier performance.
 
 **What the server enforces.** Every upload and retry authenticates every linked account. A final decision reserves the exact replay bytes at that provider across all rulesets, including after a rejection. A different key cannot claim the file. This prevents reuse of identical bytes without establishing who played first. See [retry behavior](provider-api.md#decisions-and-retries) for lost responses and renewed sessions.
 

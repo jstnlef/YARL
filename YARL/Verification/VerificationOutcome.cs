@@ -13,6 +13,7 @@ internal enum RejectionReason
     InvalidReplay,
     RosterMismatch,
     SongNotInCatalog,
+    ScoringChartMismatch,
     InvalidSpeed,
     InvalidInputs,
     InvalidPause

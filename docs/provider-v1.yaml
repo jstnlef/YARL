@@ -150,9 +150,12 @@ paths:
         Authenticate every linked participant using the sessions in the participants
         part. Omit the Authorization header. Multiple slots require supportsBand.
         Validate the whole roster before credit or retrieval of an earlier decision.
-        Retries keep the same key, ordered account IDs and guest slots, ruleset and
-        replay bytes. Session tokens may change and must never be logged or stored
-        with the submission. In YARL, a credited or rejected decision binds the
+        Include exactly one complete v1 scoringChart and one replayFile.
+        YARL checks the chart digest against the release manifest before decoding.
+        Retries keep the same key, ordered account IDs and guest slots, ruleset,
+        replay bytes and scoring chart bytes.
+        Session tokens may change and must never be logged or stored with the
+        submission. In YARL, a credited or rejected decision binds the
         replay bytes to one key across all rulesets. Reusing the bytes with
         another key returns 409 replay_already_submitted.
       x-requires: [supportsAccounts, supportsReplayUpload]
@@ -167,16 +170,22 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [replayFile, ruleset, participants]
+              required: [replayFile, scoringChart, ruleset, participants]
               additionalProperties: false
               properties:
-                replayFile: { type: string, format: binary, description: Original replay bytes }
-                reqType: { type: string, const: replayOnly }
+                replayFile: { type: string, format: binary, minLength: 1, maxLength: 33554432, description: Original replay bytes }
+                scoringChart:
+                  type: string
+                  format: binary
+                  minLength: 1
+                  maxLength: 16777216
+                  description: ScoringChartIO v1 bytes for all supported parts and difficulties of one song. No source files or containers.
                 ruleset: { $ref: '#/components/schemas/Name' }
                 gameVersion: { type: string, description: Optional client diagnostic }
                 participants: { $ref: '#/components/schemas/Participants' }
             encoding:
               replayFile: { contentType: application/octet-stream }
+              scoringChart: { contentType: application/octet-stream }
               participants: { contentType: application/json }
       responses:
         '200':
@@ -346,7 +355,7 @@ components:
         sourceFamily: { type: [string, 'null'] }
         songEligible:
           type: boolean
-          description: The provider recognizes this hash in its active catalog, independent of upload availability.
+          description: This hash meets the provider’s content policy, independent of upload availability.
         submissionAllowed: { type: boolean }
         reasonCode: { type: [string, 'null'], minLength: 1 }
         profileId: { type: [string, 'null'], format: uuid }
