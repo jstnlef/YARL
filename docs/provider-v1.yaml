@@ -367,7 +367,8 @@ components:
         genre: { type: [string, 'null'] }
         source: { type: [string, 'null'], description: Display label only }
         playlist: { type: [string, 'null'], description: Authored playlist label only }
-      example: { album: Example Album, year: '2008', genre: Rock, source: example, playlist: Set One }
+      examples:
+        - { album: Example Album, year: '2008', genre: Rock, source: example, playlist: Set One }
     SongStatus:
       type: object
       required: [sourceFamily, songEligible, submissionAllowed, reasonCode]

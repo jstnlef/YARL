@@ -6,6 +6,8 @@ The [OpenAPI schema](provider-v1.yaml) defines the proposed contract for YARG, a
 
 For a read-only client, start with [discovery](#connect-to-a-provider), [standings](#browse-standings) and [error handling](#handle-failures). Public boards require no credentials. Keep local scores and replays available when a provider is unreachable or incompatible.
 
+The [contract test](../YARL.Tests/Api/OpenApiTests.cs) runs with the YARL test suite. It checks HTTP messages against the schema for every public operation. When adding an operation, exercise it there too. Keep behavioral tests for rules the schema cannot express, such as preserving the same roster across retries.
+
 ## Connect to a provider
 
 Treat the configured base URL, including any path prefix, as one destination. Append the paths below relative to that base. Use HTTPS outside loopback development. Keep credentials and queued attempts scoped to that destination. Never forward credentials or replays across origins on redirect. Treat provider names, types and song metadata as display information. Identify a trusted destination by its configured URL, independently of what it calls itself.

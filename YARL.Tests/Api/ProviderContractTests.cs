@@ -29,6 +29,8 @@ public sealed class ProviderContractTests
 
         var type = ApiJsonContext.Default.ApiEnvelopeSubmissionResponse;
         var json = JsonSerializer.SerializeToElement(response, type);
+        using var contract = new ProviderContract(hash);
+        contract.ValidateDecision(json.GetProperty("data"));
         var results = json.GetProperty("data").GetProperty("results");
         Assert.Equal(JsonValueKind.Null, results[0].GetProperty("slot").ValueKind);
         Assert.False(results[0].GetProperty("standing").TryGetProperty("expertReferenceScore", out _));
