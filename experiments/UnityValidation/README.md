@@ -48,11 +48,12 @@ The client also downloads a replay from the second provider. A redirect must lea
 
 The test injects timed guitar, drum, keyboard and vocal inputs through `BasePlayer.OnGameInput` on inactive Unity objects. It calls the unison handler and player engine updates directly, samples the same player score and bonus properties used by gameplay, then calls `GameManager.SaveReplay`. Each case uses fresh engines. The instruments case pairs five-fret guitar with native six-fret guitar and Pro Drums. It checks individual points (200, 150, 180) and bonuses (0, 50, 60) for a total of 640. The calibration and pause cases use duplicate guitar parts. Pause records are supplied directly. The recordings use synthetic input and skip scene transitions, pause UI and audio synchronization.
 
-The second chart uses gameplay markers for five-lane Keys, Pro Keys and unpitched vocal phrases. It adds eight cases to the original nine.
+The second chart uses gameplay markers for five-lane Keys, Pro Keys and unpitched vocal phrases. It adds ten cases to the original nine.
 
 - Five-lane Keys hits a chord during the Big Rock Ending and another in the finale. Completing the finale scores 500 including a 300-point coda bonus. Skipping the finale scores 100 and forfeits the bonus.
 - Pro Keys ends with a glissando chord resolved by one press. The band reference also runs the bot through this chord.
 - Solo vocals, two-microphone harmonies and a single microphone selecting HARM2 each score 2,000. The test checks the saved selection and microphone count.
+- Censored solo and band recordings omit a marked phrase from gameplay while the submitted chart retains it. The band singer also disables voice activation for Star Power. Pro Keys and vocals together score 2,360 against a 2,360-point Expert reference.
 - The mixed band combines Hard Keys, Expert Pro Keys and Medium harmonies. Its 1,660 points normalize against the same 2,860-point reference as the all-Expert control. The control changes only difficulty and the live update rate.
 
 The Unity tests check the replay and engine versions, each player’s signed input calibration and the full band score in the header. They run ReplayAnalyzer at 30, 60, 120 and 144 FPS using both a fresh chart load and the scoring data exported from the live chart. Each scenario saves the complete scoring chart as `scoring.bin` for cross-runtime checks. No values are patched after loading. The HTTP check uses both original Unity files. A passing Unity suite alone does not establish server parity.
@@ -61,8 +62,8 @@ In the mixed-calibration guitar cases the last note is at 3 seconds and both pla
 
 ## Ranked loopback check
 
-All 17 fresh Unity recordings matched the Native AOT verifier using the [pilot Core revision](../../docs/local-pilot.md#build-the-service). The duplicate-guitar band scored 600 points, including 200 shared points, against a 700-point Expert reference. The replay header and simulated band score both contained the full 600 points.
+All 19 fresh Unity recordings matched the Native AOT verifier using the [pilot Core revision](../../docs/local-pilot.md#build-the-service). The duplicate-guitar band scored 600 points, including 200 shared points, against a 700-point Expert reference. The replay header and simulated band score both contained the full 600 points.
 
-A synthetic account claimed the first slot and the remaining slots were guests. Sixteen submissions earned credit. The excessive-pause case was rejected. Retrying each request with the multipart fields reordered returned the original decision.
+A synthetic account claimed the first slot and the remaining slots were guests. Eighteen submissions earned credit. The excessive-pause case was rejected. Retrying each request with the multipart fields reordered returned the original decision.
 
 These checks use trusted synthetic performances. They cannot establish consent, song completion or the provenance of an official release. The [first official rehearsal](../../docs/official-catalog.md#first-official-rehearsal) still needs the release team's matching profile and chart export.

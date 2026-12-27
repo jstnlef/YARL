@@ -46,6 +46,14 @@ public sealed partial class ReplayVerificationTests(TestApiFactory factory)
 
         File.WriteAllBytes(path, bytes);
         Assert.Equal(VerificationFailure.ChartUnavailable, verifier.Verify(path).Value);
+
+        // A readable but undecodable pinned chart cannot be fixed by repeating the upload.
+        byte[] invalidChart = [0];
+        File.WriteAllBytes(SubmissionFiles.ChartPath(path), invalidChart);
+        var pin = new ChartPin(Convert.ToHexStringLower(SHA256.HashData(invalidChart)), ManifestDigest(Release));
+        var result = ReplayVerifier.Verify(path, 1, _ => pin, ValidatorVersion.ForCurrentBuild(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        Assert.Equal(VerificationFailure.SimulationFailed, result.Value);
     }
 
     [Fact]

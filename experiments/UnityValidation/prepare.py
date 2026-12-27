@@ -44,8 +44,13 @@ def fixture():
     for name in ('PART VOCALS', 'HARM1', 'HARM2'):
         # '#' is an unpitched syllable. Stagger the two harmony parts.
         start = 1920 if name == 'HARM2' else 960
-        tracks.append(track(name, [(720, 105, 2160), (start, 60, 720)],
-                            [(start, b'\xff\x05\x02x#')]))
+        markers = [(720, 105, 2160), (start, 60, 720)]
+        events = [(start, b'\xff\x05\x02x#')]
+        if name == 'PART VOCALS':
+            # A second, entirely censorable phrase changes both stats and the Expert reference.
+            markers.extend([(3000, 105, 780), (3020, 104, 680), (3120, 60, 480)])
+            events.extend([(0, b'\xff\x01\x14[CENSORSHIP_MARKERS]'), (3120, b'\xff\x05\x02y#')])
+        tracks.append(track(name, markers, events))
     return b'MThd' + struct.pack('>IHHH', 6, 1, len(tracks), 480) + b''.join(tracks)
 
 

@@ -57,25 +57,37 @@ internal sealed class ReplayVerifier(
             return rejection;
         }
 
-        AnalysisResult[] results;
-        RankedEligibility policy;
-        ReplayAnalyzer analyzer;
+        byte[] bytes;
         try
         {
-            var bytes = File.ReadAllBytes(SubmissionFiles.ChartPath(path));
-            if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != entry.ScoringChartSha256)
-            {
-                return RejectionReason.ScoringChartMismatch;
-            }
-            analyzer = new ReplayAnalyzer(ScoringChartIO.Deserialize(bytes), info, data);
-            // Evaluate the original parameters before simulation mutates engine state.
-            policy = RankedEligibility.Evaluate(analyzer);
-            results = analyzer.Analyze();
+            bytes = File.ReadAllBytes(SubmissionFiles.ChartPath(path));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Cannot read submitted scoring chart for {SongHash}", hash);
             return VerificationFailure.ChartUnavailable;
+        }
+
+        if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != entry.ScoringChartSha256)
+        {
+            return RejectionReason.ScoringChartMismatch;
+        }
+
+        AnalysisResult[] results;
+        RankedEligibility policy;
+        ReplayAnalyzer analyzer;
+        try
+        {
+            // Unity captures the full chart before removing censored notes for gameplay.
+            var chart = ScoringChartIO.Deserialize(bytes);
+            if (info.CensorshipEnabled)
+            {
+                chart.ApplyCensorship();
+            }
+            analyzer = new ReplayAnalyzer(chart, info, data);
+            // Evaluate the original parameters before simulation mutates engine state.
+            policy = RankedEligibility.Evaluate(analyzer);
+            results = analyzer.Analyze();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

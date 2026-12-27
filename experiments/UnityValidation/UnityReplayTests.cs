@@ -40,6 +40,8 @@ namespace YARG.Tests.EditMode
         [TestCase("keys-miss", 1, 60, 0, 0)]
         [TestCase("pro-keys", 1, 144, 0, 0)]
         [TestCase("vocals", 1, 60, 0, 0)]
+        [TestCase("censored-vocals", 1, 60, 0, 0)]
+        [TestCase("censored-band", 2, 60, 0, 0)]
         [TestCase("harmonies", 1, 60, 0, 0)]
         [TestCase("harm2", 1, 60, 0, 0)]
         [TestCase("ensemble", 3, 120, 0, 0)]
@@ -53,9 +55,14 @@ namespace YARG.Tests.EditMode
             string output = null, Action<Component, object> beforePlay = null, Action<Component, ReplayInfo> afterSave = null)
         {
             var mixed = scenario.StartsWith("mixed-", StringComparison.Ordinal);
-            var parts = scenario is "ensemble" or "ensemble-expert"
-                ? new[] { "keys", "pro-keys", "harmonies" }
-                : Enumerable.Repeat(scenario == "keys-miss" ? "keys" : scenario, count).ToArray();
+            bool censored = scenario.StartsWith("censored-", StringComparison.Ordinal);
+            var parts = scenario switch
+            {
+                "ensemble" or "ensemble-expert" => new[] { "keys", "pro-keys", "harmonies" },
+                "censored-band" => new[] { "pro-keys", "vocals" },
+                "censored-vocals" => new[] { "vocals" },
+                _ => Enumerable.Repeat(scenario == "keys-miss" ? "keys" : scenario, count).ToArray()
+            };
             bool extended = parts[0] is "keys" or "pro-keys" or "vocals" or "harmonies" or "harm2";
             var root = Environment.GetEnvironmentVariable("YARL_UNITY_OUTPUT");
             var folder = Directory.CreateDirectory(output ?? Path.Combine(root, scenario)).FullName;
@@ -63,7 +70,15 @@ namespace YARG.Tests.EditMode
                 Path.Combine(folder, "bad.txt"), false, new List<string> { Path.Combine(root, "charts", extended ? "extended" : "song") })
                 .Entries.Single().Value.Single();
             var chart = song.LoadChart();
+            var scoring = ScoringChartIO.Serialize(chart);
+            if (censored)
+            {
+                Assert.That(chart.Vocals.Parts.Single().NotePhrases.Count, Is.EqualTo(2));
+                chart.ApplyCensorship();
+                Assert.That(chart.Vocals.Parts.Single().NotePhrases.Count, Is.EqualTo(1));
+            }
             using var settings = new TemporarySettings();
+            SetSetting(settings.Current, "VoiceActivatedVocalStarPower", scenario != "censored-band");
             SetSetting(settings.Current, "NoFail", "On");
             var host = new GameObject("Replay verification");
             host.SetActive(false);
@@ -79,6 +94,7 @@ namespace YARG.Tests.EditMode
             try
             {
                 var manager = Add("YARG.Gameplay.GameManager");
+                SetMember(manager, "_censorshipEnabled", censored);
                 var engines = new EngineManager();
                 var runner = FormatterServices.GetUninitializedObject(Find("YARG.Playback.SongRunner"));
                 GC.SuppressFinalize(runner);
@@ -244,6 +260,7 @@ namespace YARG.Tests.EditMode
                         "keys" => new[] { 500 },
                         "keys-miss" => new[] { 100 },
                         "pro-keys" => new[] { 360 },
+                        "censored-band" => new[] { 360, 2000 },
                         "ensemble" => new[] { 500, 360, 800 },
                         "ensemble-expert" => new[] { 500, 360, 2000 },
                         _ => new[] { 2000 }
@@ -292,7 +309,7 @@ namespace YARG.Tests.EditMode
                     Assert.That(data.Frames[i].Profile.CurrentInstrument, Is.EqualTo(live.CurrentInstrument));
                     Assert.That(data.Frames[i].Profile.InputCalibrationMilliseconds, Is.EqualTo(live.InputCalibrationMilliseconds));
                 }
-                var scoring = ScoringChartIO.Serialize(chart);
+                Assert.That(info.CensorshipEnabled, Is.EqualTo(censored));
                 File.WriteAllBytes(Path.Combine(folder, "scoring.bin"), scoring);
                 foreach (int rate in new[] { 30, 60, 120, 144 })
                 {
@@ -302,6 +319,10 @@ namespace YARG.Tests.EditMode
 
                 void Check(SongChart source, int rate)
                 {
+                    if (info.CensorshipEnabled)
+                    {
+                        source.ApplyCensorship();
+                    }
                     var results = ReplayAnalyzer.AnalyzeReplay(source, info, data, rate);
                     Assert.That(results.Length, Is.EqualTo(count));
                     for (int i = 0; i < count; i++)

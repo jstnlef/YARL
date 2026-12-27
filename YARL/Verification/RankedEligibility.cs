@@ -1,5 +1,6 @@
 using YARG.Core.Chart;
 using YARG.Core.Engine;
+using YARG.Core.Engine.Vocals;
 using YARG.Core.Game;
 using YARG.Core.Replays.Analyzer;
 
@@ -138,7 +139,10 @@ internal sealed class RankedEligibility
 
     private static bool? MatchesDefault(YargProfile profile, ReplaySlot slot)
     {
-        var expected = EnginePreset.Default.CreateParameters(profile, (slot as VocalReplaySlot)?.Session);
+        // Voice activation is an input preference independent of the scoring preset.
+        var vocal = slot.Parameters as VocalsEngineParameters;
+        var expected = EnginePreset.Default.CreateParameters(profile, (slot as VocalReplaySlot)?.Session,
+            singToActivateStarPower: vocal?.SingToActivateStarPower ?? true);
         if (expected is null)
         {
             return null;

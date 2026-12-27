@@ -14,13 +14,15 @@ namespace YARL.Tests.Verification;
 public sealed class VocalCoverageTests
 {
     [Theory]
-    [InlineData(VocalChartSelection.Solo, 1)]
+    [InlineData(VocalChartSelection.Solo, 1, false)]
+    [InlineData(VocalChartSelection.Solo, 1, true)]
     [InlineData(VocalChartSelection.Harmonies, 1)]
     [InlineData(VocalChartSelection.Harmonies, 2)]
     [InlineData(VocalChartSelection.Harm1, 1)]
     [InlineData(VocalChartSelection.Harm2, 1)]
     [InlineData(VocalChartSelection.Harm3, 1)]
-    public void CurrentVocalsReplayAcrossRatesAndUseExpertReference(VocalChartSelection selection, int microphones)
+    public void CurrentVocalsReplayAcrossRatesAndUseExpertReference(VocalChartSelection selection, int microphones,
+        bool voiceActivation = true)
     {
         var chart = new SongChart(480);
         chart.SyncTrack.Tempos.Add(new TempoChange(120, 0, 0));
@@ -37,7 +39,7 @@ public sealed class VocalCoverageTests
         };
         var parameters = EnginePreset.Default.Vocals.Create([.05f,.11f,.19f,.46f,.77f,1.06f],
             [.05f,.1f,.2f,.35f,.65f,.95f], Difficulty.Expert, MicDevice.UPDATES_PER_SECOND,
-            true, microphones, session.SourceInstrument);
+            voiceActivation, microphones, session.SourceInstrument);
         float pitch = 60 + 4 * (selection.GetHarmonyPartIndex() ?? 0);
         var inputs = Enumerable.Range(1, 59).Select(t =>
             new GameInput(t / 60d, PartyVocalsInput.Pack(0, VocalsAction.Pitch), pitch)).ToArray();

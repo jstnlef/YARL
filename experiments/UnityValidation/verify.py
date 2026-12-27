@@ -17,7 +17,8 @@ HERE = Path(__file__).resolve().parent
 POLICY = {"replayVersion": 22, "engineVersion": 11}
 CASES = ["solo", "band", "paused", "excessive-pauses", "calibrated-expired",
          "calibrated", "mixed-calibration", "mixed-expired", "instruments",
-         "keys", "keys-miss", "pro-keys", "vocals", "harmonies", "harm2", "ensemble", "ensemble-expert"]
+         "keys", "keys-miss", "pro-keys", "vocals", "censored-vocals", "censored-band",
+         "harmonies", "harm2", "ensemble", "ensemble-expert"]
 
 
 def verify(url, folder, manifest_sha256, song_hashes):
@@ -39,7 +40,7 @@ def verify(url, folder, manifest_sha256, song_hashes):
     percent = result["normalizedBandPercent"]
     total = sum(map(sum, live))
     if len(live) > 1 and not denied:
-        expected_reference = {"instruments": 750, "ensemble": 2860, "ensemble-expert": 2860}.get(folder.name, 700)
+        expected_reference = {"instruments": 750, "censored-band": 2360, "ensemble": 2860, "ensemble-expert": 2860}.get(folder.name, 700)
         normalized = (reference == expected_reference and percent is not None
                       and math.isclose(percent, 100 * total / expected_reference))
     else:

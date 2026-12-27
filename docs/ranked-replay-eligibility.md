@@ -16,6 +16,8 @@ The [ranked test mode](local-pilot.md#test-ranked-submissions) assumes live comp
 
 The pilot uses the Default preset at normal speed with gameplay modifiers, bots and replay assistance off. It accepts ordinary pauses within YARG's rewind allowance, fixed calibration and either initial No Fail setting. A saved setting cannot prove it remained fixed throughout the song.
 
+Singers can activate Star Power by voice or use manual activation only. Censoring mature content keeps the same board. Verify against the notes available during play and use that same chart for the band's Expert reference. The catalog still identifies the full chart before censorship.
+
 Solo boards separate song, gameplay mode, chart part, difficulty and effective vocal selection. For example, a keyboard player can play a guitar chart. Grouping by part alone would place that performance on a guitar player's board.
 
 The [pilot version policy](versioning.md) applies to new performances only. Replays must retain the versions recorded during play.
