@@ -101,6 +101,7 @@ def main(executable, recordings):
                     "supportsLeaderboardRead": False,
                     "supportsAccounts": False,
                     "supportsReplayUpload": False,
+                    "supportsReplayPublishing": False,
                     "supportsAccountRegistration": False,
                 }:
                     raise RuntimeError(f"Unexpected public capabilities: {capabilities}")

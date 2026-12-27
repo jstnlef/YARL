@@ -46,13 +46,19 @@ namespace YARG.Tests.EditMode
         [TestCase("ensemble-expert", 3, 60, 0, 0)]
         public void SaveGameplayReplay(string scenario, int count, int fps, int offsetMs, int pauses)
         {
+            Record(scenario, count, fps, offsetMs, pauses);
+        }
+
+        internal static void Record(string scenario, int count, int fps, int offsetMs, int pauses,
+            string output = null, Action<Component, object> beforePlay = null, Action<Component, ReplayInfo> afterSave = null)
+        {
             var mixed = scenario.StartsWith("mixed-", StringComparison.Ordinal);
             var parts = scenario is "ensemble" or "ensemble-expert"
                 ? new[] { "keys", "pro-keys", "harmonies" }
                 : Enumerable.Repeat(scenario == "keys-miss" ? "keys" : scenario, count).ToArray();
             bool extended = parts[0] is "keys" or "pro-keys" or "vocals" or "harmonies" or "harm2";
             var root = Environment.GetEnvironmentVariable("YARL_UNITY_OUTPUT");
-            var folder = Directory.CreateDirectory(Path.Combine(root, scenario)).FullName;
+            var folder = Directory.CreateDirectory(output ?? Path.Combine(root, scenario)).FullName;
             var song = CacheHandler.RunScan(false, Path.Combine(folder, "cache.bin"),
                 Path.Combine(folder, "bad.txt"), false, new List<string> { Path.Combine(root, "charts", extended ? "extended" : "song") })
                 .Entries.Single().Value.Single();
@@ -99,6 +105,7 @@ namespace YARG.Tests.EditMode
                     SetMember(person, "Profile", profile);
                     SetMember(person, "EnginePreset", EnginePreset.Default);
                     SetMember(person, "IsActive", true);
+                    SetMember(person, "IsScoreValid", true);
                     SetMember(person, "ColorProfile", ColorProfile.Default);
                     SetMember(person, "CameraPreset", CameraPreset.Default);
                     SetMember(person, "RockMeterPreset", RockMeterPreset.Normal);
@@ -188,6 +195,18 @@ namespace YARG.Tests.EditMode
                     players.Add(player);
                 }
 
+                if (beforePlay != null)
+                {
+                    var roster = Array.CreateInstance(Find("YARG.Player.YargPlayer"), count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        roster.SetValue(GetMember(players[i], "Player"), i);
+                    }
+                    SetMember(manager, "YargPlayers", roster);
+                    SetMember(manager, "Chart", chart);
+                    beforePlay(manager, settings.Current);
+                }
+
                 engines.InitializeHappiness(true);
                 var guitar = new[]
                 {
@@ -250,6 +269,7 @@ namespace YARG.Tests.EditMode
                 Assert.That(replay, Is.Not.Null);
                 Assert.That(replay.BandScore, Is.EqualTo(scores.Sum() + bonuses.Sum()));
                 File.WriteAllLines(Path.Combine(folder, "live.csv"), scores.Select((s, i) => $"{s},{bonuses[i]}"));
+                afterSave?.Invoke(manager, replay);
                 Call(Find("YARG.Replays.ReplayContainer"), "RemoveReplay", replay.FilePath);
 
                 // Analyze the saved file as-is, without restoring any live state.

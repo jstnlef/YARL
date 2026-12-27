@@ -15,7 +15,7 @@ cp UnityReplayTests.cs "$project/Assets/Tests/EditMode/"
 /Applications/Unity/Hub/Editor/6000.3.5f2/Unity.app/Contents/MacOS/Unity \
   -batchmode -nographics -projectPath "$project" -runTests -testPlatform EditMode \
   -assemblyNames YARG.EditModeTests -testResults "$YARL_UNITY_OUTPUT/results.xml" \
-  -logFile "$YARL_UNITY_OUTPUT/unity.log"
+  -logFile "$YARL_UNITY_OUTPUT/unity.log" -offline -persistent-data-path "$YARL_UNITY_OUTPUT/game"
 dotnet publish ../../YARL -c Release -r osx-arm64 -p:PublishAot=true -o "$YARL_UNITY_OUTPUT/server"
 python3 verify.py "$YARL_UNITY_OUTPUT/server/YARL" "$YARL_UNITY_OUTPUT"
 ```
@@ -27,20 +27,26 @@ The driver waits for a loopback address, checks the test catalog release, sends 
 After the replay run, use the same recordings and native executable with a disposable YARG checkout that includes the leaderboard client. Keep the editor closed on that checkout while running this command.
 
 ```sh
-cp UnityProviderTests.cs "$project/Assets/Tests/EditMode/"
+cp UnityReplayTests.cs UnityProviderTests.cs "$project/Assets/Tests/EditMode/"
 python3 -B providers.py "$YARL_UNITY_OUTPUT/server/YARL" "$YARL_UNITY_OUTPUT" \
   /Applications/Unity/Hub/Editor/6000.3.5f2/Unity.app/Contents/MacOS/Unity "$project"
 ```
 
 The driver starts two providers on ephemeral loopback ports. The Unity client registers a disposable account and submits solo and band guitar recordings to YARL. It checks a guest slot, an excessive-pause rejection, a retry after signing back in and a duplicate under a new key. A separate band test revokes one of two linked sessions and checks that neither player receives credit until that participant signs back in. The tests compare credited entries with public and personal standings. The client downloads the published solo best from YARL, verifies its song and compares the recording byte for byte with the Unity original. The guest band stays private.
 
-The second provider serves the keyboard and vocal chart under a URL prefix. YARL has no catalog entry for that chart. The same recording earns 2,860 raw band points and 360 solo Pro Keys points on a separate preset. This checks that the client accepts the provider’s decisions without applying the pilot’s rules locally.
+The offline test plays one two-person guitar performance for both providers. YARL has two linked accounts. The community provider sees one of the same players as a guest, so it needs a separate confirmation. The test saves the game’s SQLite scores and replay, then reopens settings and the submission queue before sending anything.
 
-The client also downloads a replay from the second provider. A redirect must leave the other provider and the local replay usable. The driver writes `providers.xml` and `providers.log` under `YARL_UNITY_OUTPUT`. The servers and temporary database last only for the run. This check uses the client API directly and does not drive Unity menus or test a shipped game build.
+- YARL holds the band after one session is revoked. Renewing just that session lets the normal queue worker submit the band for 600 points against a 700-point Expert reference.
+- The community fixture disconnects halfway through the first upload and halfway through the second response, after awarding credit. It requires the same key on all three attempts and checks both complete uploads against the original files. The final receipt awards 600 raw band points, credits 200 solo points and declines individual credit for the guest.
+- The test reopens submission history and the local database after recovery. Both provider decisions must survive, with one local performance, two player records and a readable replay matching the original checksum.
+
+The second provider also serves the keyboard and vocal chart under a URL prefix. YARL has no catalog entry for that chart. The same recording earns 2,860 raw band points and 360 solo Pro Keys points on a separate preset. This checks that the client accepts the provider’s decisions without applying the pilot’s rules locally.
+
+The client also downloads a replay from the second provider. A redirect must leave the other provider and the local replay usable. The driver writes `providers.xml` and `providers.log` under `YARL_UNITY_OUTPUT`. The servers and temporary database last only for the run. The test calls the game’s consent handler directly and simulates offline play by leaving the sender stopped. It reloads the saved state within one Unity process, using an in-memory credential store. It does not drive menus or test a shipped game build.
 
 ## Coverage and limits
 
-The test injects timed guitar, drum, keyboard and vocal inputs through `BasePlayer.OnGameInput` on inactive Unity objects. It calls the unison handler and player engine updates directly, samples the same player score and bonus properties used by gameplay, then calls `GameManager.SaveReplay`. Each case uses fresh engines. The instruments case pairs five-fret guitar with native six-fret guitar and Pro Drums. It checks individual points (200, 150, 180) and bonuses (0, 50, 60) for a total of 640. The calibration and pause cases use duplicate guitar parts. Pause records are supplied directly. No hardware input, scene transitions, pause UI, audio synchronization or local database writes are exercised.
+The test injects timed guitar, drum, keyboard and vocal inputs through `BasePlayer.OnGameInput` on inactive Unity objects. It calls the unison handler and player engine updates directly, samples the same player score and bonus properties used by gameplay, then calls `GameManager.SaveReplay`. Each case uses fresh engines. The instruments case pairs five-fret guitar with native six-fret guitar and Pro Drums. It checks individual points (200, 150, 180) and bonuses (0, 50, 60) for a total of 640. The calibration and pause cases use duplicate guitar parts. Pause records are supplied directly. The recordings use synthetic input and skip scene transitions, pause UI and audio synchronization.
 
 The second chart uses gameplay markers for five-lane Keys, Pro Keys and unpitched vocal phrases. It adds eight cases to the original nine.
 
