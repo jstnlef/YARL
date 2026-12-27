@@ -11,6 +11,7 @@ namespace YARL.Standings;
 internal sealed class SubmissionIdentity
 {
     public Guid Key { get; }
+    public bool PublishReplay { get; init; }
     public string? GameVersion { get; init; }
     public string ReplaySha256 { get; }
     public string ScoringChartSha256 { get; }
@@ -68,7 +69,8 @@ internal readonly record struct Board(SongHash Song, Part? Solo = null)
 
 internal sealed record StandingSlot(string? AccountId, Part Part, int Score, int BandBonus);
 
-internal sealed record Standing(long EntryId, Board Board, int Rank, long Score, long? ExpertReferenceScore, StandingSlot[] Slots);
+internal sealed record Standing(long EntryId, Board Board, int Rank, long Score, long? ExpertReferenceScore,
+    StandingSlot[] Slots, bool HasReplay = false);
 
 internal sealed record SubmissionDecision(long SubmissionId, Board Board, Standing? Standing, EligibilityReason[] Reasons)
 {

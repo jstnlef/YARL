@@ -41,10 +41,27 @@ public sealed partial class ReplayVerificationTests
         foreach (var count in new[] { 1, 2 })
         {
             var replay = CreateReplay(song, count, false);
-            var claims = count == 1 ? Claims(session) : Claims(session, null);
+            var claims = count == 1 ? JsonSerializer.SerializeToUtf8Bytes(new[]
+            {
+                new { accountId = session.Account.AccountId, token = session.Token, publishReplay = true }
+            }) : Claims(session, null);
             using var request = SubmissionRequest.Create(status!.Data, Guid.NewGuid(), claims, replay,
                 _scoringChart, "test", new SongDisplayMetadata(Album: "Café"));
-            await Receipt(await client.SendAsync(request, _token), "credited");
+            var receipt = await Receipt(await client.SendAsync(request, _token), "credited");
+            var standing = receipt.GetProperty("results")[0].GetProperty("standing");
+            if (count == 1)
+            {
+                // The file path is provider-defined, outside the set of fixed contract routes.
+                using var downloads = server.CreateClient();
+                using var response = await downloads.GetAsync(standing.GetProperty("replayUrl").GetString(), _token);
+                Assert.Equal("application/octet-stream", response.Content.Headers.ContentType!.MediaType);
+                Assert.True(response.Headers.CacheControl!.NoStore);
+                Assert.Equal(replay, await response.Content.ReadAsByteArrayAsync(_token));
+            }
+            else
+            {
+                Assert.False(standing.TryGetProperty("replayUrl", out _));
+            }
         }
         string board = $"/leaderboards/song/{hash}";
         await client.GetStringAsync($"{board}/solo?gameMode=FiveFretGuitar&instrument=FiveFretGuitar&difficulty=Expert", _token);

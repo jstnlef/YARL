@@ -7,6 +7,7 @@ internal static class StandingsSchema
             id INTEGER PRIMARY KEY,
             request_key TEXT NOT NULL UNIQUE,
             replay_sha256 TEXT NOT NULL UNIQUE,
+            publish_replay INTEGER NOT NULL DEFAULT 0,
             scoring_chart_sha256 TEXT NOT NULL,
             submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             song_hash TEXT NOT NULL,
@@ -31,6 +32,20 @@ internal static class StandingsSchema
                 ((division = 'band' AND reference IS NOT NULL AND reference > 0)
                  OR (division <> 'band' AND reference IS NULL))))
         ) STRICT;
+
+        CREATE INDEX competitor_history ON submissions (song_hash, division, competitor)
+            WHERE rejection IS NULL AND retired_after_id IS NULL;
+
+        CREATE TABLE published_replays (
+            submission_id INTEGER PRIMARY KEY REFERENCES submissions(id),
+            recording BLOB NOT NULL
+        ) STRICT;
+
+        CREATE TRIGGER withdraw_retired_replay AFTER UPDATE OF retired_after_id ON submissions
+        WHEN NEW.retired_after_id IS NOT NULL
+        BEGIN
+            DELETE FROM published_replays WHERE submission_id = NEW.id;
+        END;
 
         CREATE TABLE submission_slots (
             submission_id INTEGER NOT NULL REFERENCES submissions(id),

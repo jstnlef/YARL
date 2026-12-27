@@ -7,7 +7,7 @@ using YARL.Standings;
 
 namespace YARL.Api;
 
-internal sealed record AuthenticatedRoster(ImmutableArray<string?> Accounts);
+internal sealed record AuthenticatedRoster(ImmutableArray<string?> Accounts, bool PublishReplay);
 internal sealed record ExpiredSessions(int[] Slots);
 internal enum ClaimError { InvalidForm, InvalidClaims }
 internal union AuthenticationResult(AuthenticatedRoster, ExpiredSessions, ClaimError);
@@ -68,6 +68,7 @@ internal sealed class SubmissionAuthentication(AccountStore accounts, IOptions<P
             return new ExpiredSessions([.. expired]);
         }
 
-        return new AuthenticatedRoster(ids);
+        // A guest or one missing opt-in leaves the whole recording private.
+        return new AuthenticatedRoster(ids, claims.All(p => p?.PublishReplay == true));
     }
 }

@@ -51,11 +51,11 @@ internal sealed class LeaderboardDatabase
                 {AccountStore.CreateTables}
                 {StandingsSchema.CreateTables}
                 PRAGMA application_id = {ApplicationId};
-                PRAGMA user_version = 2;
+                PRAGMA user_version = 3;
                 """;
             command.ExecuteNonQuery();
         }
-        else if (application != ApplicationId || version != 2)
+        else if (application != ApplicationId || version != 3)
         {
             throw new InvalidOperationException("Unrecognized leaderboard database or unsupported schema version.");
         }

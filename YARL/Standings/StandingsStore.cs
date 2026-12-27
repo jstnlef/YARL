@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using YARG.Core;
@@ -20,10 +21,11 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         return Find(db, request);
     }
 
-    public SubmissionDecision Record(SubmissionIdentity request, PerformanceAssessment assessment)
+    public SubmissionDecision Record(SubmissionIdentity request, PerformanceAssessment assessment,
+        byte[]? replay = null)
     {
         using var db = database.Open();
-        AppendIfNew(db, request, assessment);
+        AppendIfNew(db, request, assessment, replay);
 
         // The assigned ID fixes the original result even if a
         // concurrent writer has already changed the board by the time we read it.
@@ -31,8 +33,15 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
     }
 
     // Only adds unseen keys. Find checks whether a retry matches the original request.
-    internal static void AppendIfNew(SqliteConnection db, SubmissionIdentity request, PerformanceAssessment assessment)
+    internal static void AppendIfNew(SqliteConnection db, SubmissionIdentity request, PerformanceAssessment assessment,
+        byte[]? replay = null)
     {
+        if (replay != null && (!request.PublishReplay || request.Accounts.Contains(null) ||
+            Convert.ToHexStringLower(SHA256.HashData(replay)) != request.ReplaySha256))
+        {
+            throw new ArgumentException("Publication requires unanimous consent for the verified recording.");
+        }
+
         // An immediate transaction serializes conflicting submissions, never replay simulation.
         using var transaction = db.BeginTransaction(deferred: false);
         using var command = db.CreateCommand();
@@ -42,7 +51,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         if (command.ExecuteScalar() == null)
         {
             Validate(request, assessment);
-            Insert(command, request, assessment);
+            Insert(command, request, assessment, replay);
         }
         transaction.Commit();
     }
@@ -87,7 +96,8 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         ? $"{part.Mode}/{part.Instrument}/{part.Difficulty}/{part.VocalSelection}"
         : "band";
 
-    private static void Insert(SqliteCommand command, SubmissionIdentity request, PerformanceAssessment assessment)
+    private static void Insert(SqliteCommand command, SubmissionIdentity request, PerformanceAssessment assessment,
+        byte[]? replay)
     {
         var board = Board.From(assessment);
         var validator = assessment.Validator;
@@ -96,15 +106,17 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
             DatabaseJsonContext.Default.StringArray);
         var reasons = assessment.ReplayEligibility.Reasons;
         command.CommandText = """
-            INSERT INTO submissions (request_key, replay_sha256, scoring_chart_sha256, song_hash, game_version, division, competitor,
+            INSERT INTO submissions (request_key, replay_sha256, publish_replay, scoring_chart_sha256, song_hash,
+                game_version, division, competitor,
                 score, reference, rejection, manifest_sha256, replay_version, engine_version, validator_build, core_build)
-            VALUES ($key, $digest, $chart, $song, $game, $division, $competitor, $score, $reference, $rejection,
+            VALUES ($key, $digest, $publish, $chart, $song, $game, $division, $competitor, $score, $reference, $rejection,
                 $manifest, $replay, $engine, $validator, $core)
             ON CONFLICT(replay_sha256) DO NOTHING
             RETURNING id
             """;
         var parameters = command.Parameters;
         parameters.AddWithValue("$digest", request.ReplaySha256);
+        parameters.AddWithValue("$publish", request.PublishReplay);
         parameters.AddWithValue("$chart", request.ScoringChartSha256);
         parameters.AddWithValue("$song", board.Song.Value);
         parameters.AddWithValue("$game", (object?) request.GameVersion ?? DBNull.Value);
@@ -122,6 +134,11 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         if (command.ExecuteScalar() is not long id)
         {
             throw new ReplayReuseException();
+        }
+
+        if (reasons.Length == 0)
+        {
+            UpdateReplay(command, new Result(id, competitor, assessment.CalculatedBandScore, assessment.ExpertReferenceScore), replay);
         }
 
         command.CommandText = """
@@ -145,11 +162,71 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         }
     }
 
+    // Use the board's exact tie and band rules, including when a private best replaces a public one.
+    private static void UpdateReplay(SqliteCommand command, Result candidate, byte[]? replay)
+    {
+        command.CommandText = """
+            SELECT s.id, s.score, s.reference, r.submission_id FROM submissions s
+            LEFT JOIN published_replays r ON r.submission_id = s.id
+            WHERE s.song_hash = $song AND s.division = $division AND s.competitor = $competitor
+              AND s.rejection IS NULL AND s.retired_after_id IS NULL AND s.id < $id
+            """;
+        // A private score only needs to beat the one currently published recording, if any.
+        if (replay == null)
+        {
+            command.CommandText += " AND r.submission_id IS NOT NULL";
+        }
+        command.Parameters.AddWithValue("$id", candidate.Id);
+        long? published = null;
+        using (var rows = command.ExecuteReader())
+        {
+            while (rows.Read())
+            {
+                var result = new Result(rows.GetInt64(0), candidate.Competitor, rows.GetInt64(1),
+                    rows.IsDBNull(2) ? null : rows.GetInt64(2));
+                if (Ranking.Compare(candidate, result) >= 0)
+                {
+                    return;
+                }
+                if (!rows.IsDBNull(3))
+                {
+                    published = result.Id;
+                }
+            }
+        }
+        if (published.HasValue)
+        {
+            command.CommandText = "DELETE FROM published_replays WHERE submission_id = $previous";
+            command.Parameters.AddWithValue("$previous", published.Value);
+            command.ExecuteNonQuery();
+        }
+        if (replay != null)
+        {
+            command.CommandText = "INSERT INTO published_replays (submission_id, recording) VALUES ($id, $recording)";
+            command.Parameters.AddWithValue("$recording", replay);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public byte[]? ReadReplay(long id, bool includeBands, Func<SongHash, bool> available)
+    {
+        using var db = database.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT s.song_hash, r.recording FROM published_replays r JOIN submissions s ON s.id = r.submission_id
+            WHERE r.submission_id = $id AND s.retired_after_id IS NULL AND ($bands OR s.division <> 'band')
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$bands", includeBands);
+        using var row = command.ExecuteReader();
+        return row.Read() && available(new SongHash(row.GetString(0))) ? row.GetFieldValue<byte[]>(1) : null;
+    }
+
     private static SubmissionDecision? Find(SqliteConnection db, SubmissionIdentity request)
     {
         using var command = db.CreateCommand();
         command.CommandText = """
-            SELECT id, replay_sha256, scoring_chart_sha256, song_hash, competitor, rejection
+            SELECT id, replay_sha256, scoring_chart_sha256, song_hash, competitor, rejection, publish_replay
             FROM submissions WHERE request_key = $key
             """;
         command.Parameters.AddWithValue("$key", request.Key);
@@ -171,7 +248,8 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         }
 
         var id = row.GetInt64(0);
-        if (row.GetString(1) != request.ReplaySha256 || row.GetString(2) != request.ScoringChartSha256)
+        if (row.GetString(1) != request.ReplaySha256 || row.GetString(2) != request.ScoringChartSha256 ||
+            row.GetBoolean(6) != request.PublishReplay)
         {
             throw new SubmissionConflictException();
         }
@@ -180,7 +258,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         var rejection = row.IsDBNull(5) ? null : row.GetString(5);
         row.Close();
 
-        var slots = ReadSlots(db, [id])[id];
+        var (slots, published) = ReadSlots(db, [id])[id];
         if (!slots.Select(s => s.AccountId).SequenceEqual(request.Accounts))
         {
             throw new SubmissionConflictException();
@@ -192,8 +270,9 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         }
 
         var (best, rank) = Ranking.ForCompetitor(History(db, board, id, receipt: true), competitor);
-        var bestSlots = best.Id == id ? slots : ReadSlots(db, [best.Id])[best.Id];
-        return new(id, board, new Standing(best.Id, board, rank, best.Score, best.Reference, bestSlots), []);
+        var bestDetails = best.Id == id ? (Slots: slots, Published: published) : ReadSlots(db, [best.Id])[best.Id];
+        return new(id, board, new Standing(best.Id, board, rank, best.Score, best.Reference,
+            bestDetails.Slots, bestDetails.Published), []);
     }
 
     private static (long Through, int Offset) Snapshot<T>(SqliteConnection db, T filter, int limit,
@@ -223,7 +302,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         var page = Ranking.Rank(History(db, board, through)).Skip(offset).Take(limit + 1).ToArray();
         var slots = ReadSlots(db, page.Take(limit).Select(x => x.Result.Id).ToArray());
         var entries = page.Take(limit).Select(x => new Standing(x.Result.Id, board, x.Rank, x.Result.Score,
-            x.Result.Reference, slots[x.Result.Id])).ToArray();
+            x.Result.Reference, slots[x.Result.Id].Slots, slots[x.Result.Id].Published)).ToArray();
         return new(entries, page.Length > limit ? new(board, through, offset + limit) : null);
     }
 
@@ -297,7 +376,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
             }
         }
         var entries = selected.Select(x => new Standing(x.Value.Id, x.Key.Board, ranks[x.Value.Id],
-            x.Value.Score, x.Value.Reference, slots[x.Value.Id])).ToArray();
+            x.Value.Score, x.Value.Reference, slots[x.Value.Id].Slots, slots[x.Value.Id].Published)).ToArray();
         return new(entries, page.Length > limit ? new(filter, through, offset + limit) : null);
     }
 
@@ -331,7 +410,7 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
             (Difficulty) row.GetInt32(start + 2),
             row.IsDBNull(start + 3) ? null : (VocalChartSelection) row.GetInt32(start + 3));
 
-    private static Dictionary<long, StandingSlot[]> ReadSlots(SqliteConnection db, long[] ids)
+    private static Dictionary<long, (StandingSlot[] Slots, bool Published)> ReadSlots(SqliteConnection db, long[] ids)
     {
         if (ids.Length == 0)
         {
@@ -339,23 +418,25 @@ internal sealed class StandingsStore(LeaderboardDatabase database)
         }
         using var command = db.CreateCommand();
         command.CommandText = """
-            SELECT submission_id, account_id, mode, instrument, difficulty, vocal_selection, score, band_bonus
-            FROM submission_slots WHERE submission_id IN (SELECT value FROM json_each($ids))
-            ORDER BY submission_id, slot
+            SELECT p.submission_id, account_id, mode, instrument, difficulty, vocal_selection, score, band_bonus,
+                   r.submission_id IS NOT NULL
+            FROM submission_slots p LEFT JOIN published_replays r ON r.submission_id = p.submission_id
+            WHERE p.submission_id IN (SELECT value FROM json_each($ids))
+            ORDER BY p.submission_id, slot
             """;
         command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids, DatabaseJsonContext.Default.Int64Array));
         using var rows = command.ExecuteReader();
-        var slots = new Dictionary<long, List<StandingSlot>>();
+        var slots = new Dictionary<long, (List<StandingSlot> Players, bool Published)>();
         while (rows.Read())
         {
             var id = rows.GetInt64(0);
             if (!slots.TryGetValue(id, out var group))
             {
-                slots.Add(id, group = []);
+                slots.Add(id, group = ([], rows.GetBoolean(8)));
             }
             var part = ReadPart(rows, 2);
-            group.Add(new(rows.IsDBNull(1) ? null : rows.GetString(1), part, rows.GetInt32(6), rows.GetInt32(7)));
+            group.Players.Add(new(rows.IsDBNull(1) ? null : rows.GetString(1), part, rows.GetInt32(6), rows.GetInt32(7)));
         }
-        return slots.ToDictionary(x => x.Key, x => x.Value.ToArray());
+        return slots.ToDictionary(x => x.Key, x => (x.Value.Players.ToArray(), x.Value.Published));
     }
 }

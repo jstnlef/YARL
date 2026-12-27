@@ -85,6 +85,8 @@ Leaderboards__Provider__Capabilities__SupportsReplayUpload=true \
 
 Follow the [account and submission contract](provider-api.md#authenticate-and-submit) with synthetic credentials. Ranked tests assume live completion and consent from everyone seeking credit. Keep request bodies, credentials and tokens out of logs. Use HTTPS for accounts except on the Development loopback address.
 
+To test downloads, enable both leaderboard reads and ranked submissions. Use a fresh performance from a linked account with replay sharing enabled. Open the new best in the music library leaderboard and select **Download Replay**. The recording appears in **History → Imported Replays**. A band with a guest should still rank without a download link.
+
 A fresh worker handles each simulation. The pilot allows four concurrent uploads and two workers. Each worker has a 30-second deadline, a 256 MiB managed heap limit and a 512 MiB working set watchdog. Sampling can miss short spikes. Workers run under the service account, so keep untrusted files out of the pilot.
 
 SQLite keeps the pilot on one host. Use a separate file for each provider and start fresh after schema changes. Protect the database, its write-ahead log and backups. To browse existing results with uploads paused, restart with the [read settings](#browse-without-an-account) and the same database and catalog.

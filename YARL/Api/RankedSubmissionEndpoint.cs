@@ -163,7 +163,11 @@ internal static class RankedSubmissionEndpoint
         {
             return ApiProblems.Error(400, "invalid_form");
         }
-        return new SubmissionIdentity(key, digest, chartDigest, roster.Accounts) { GameVersion = gameVersion };
+        return new SubmissionIdentity(key, digest, chartDigest, roster.Accounts)
+        {
+            GameVersion = gameVersion,
+            PublishReplay = roster.PublishReplay
+        };
     }
 
     private static bool IsJson(MultipartSection section) =>

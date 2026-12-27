@@ -10,5 +10,7 @@ public sealed class ProviderCapabilities
 
     public bool SupportsReplayUpload { get; set; }
 
+    public bool SupportsReplayPublishing => SupportsLeaderboardRead && SupportsReplayUpload;
+
     public bool SupportsAccountRegistration { get; set; }
 }

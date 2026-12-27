@@ -49,7 +49,8 @@ namespace YARG.Tests.EditMode
             var single = Attempt(pilot, "solo", id);
             var group = Attempt(pilot, "band", id, null);
             var hash = single.SongHash;
-            var individual = (await pilot.SubmitAsync(single, new[] { session })).Results.Single();
+            Assert.IsTrue(pilot.Provider.SupportsReplayPublishing);
+            var individual = (await pilot.SubmitAsync(single, new[] { session }, publishReplay: true)).Results.Single();
             Assert.AreEqual("credited", individual.Outcome);
             Assert.AreEqual(0, individual.Slot);
             var receipt = await pilot.SubmitAsync(group, new[] { session, null });
@@ -83,6 +84,19 @@ namespace YARG.Tests.EditMode
             Assert.AreEqual(700, band.ExpertReferenceScore);
             Assert.IsTrue(band.Slots[1].IsGuest);
             Assert.IsNull(band.ReplayUrl);
+            Assert.IsNotEmpty(solo.ReplayUrl);
+            Assert.AreEqual(individual.Standing.ReplayUrl, solo.ReplayUrl);
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                var replay = await ReplayDownload.DownloadAsync(pilot.BaseAddress, solo, path, default);
+                Assert.AreEqual(hash, replay.SongChecksum);
+                CollectionAssert.AreEqual(File.ReadAllBytes(Recording("solo")), File.ReadAllBytes(path));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
 
             var account = await pilot.GetProfileAsync(session);
             Assert.IsTrue(solo.Includes(account));
@@ -92,6 +106,7 @@ namespace YARG.Tests.EditMode
             var second = await pilot.GetSummaryAsync(session, hash, 1, first.NextCursor);
             Assert.AreEqual(band.EntryId, first.Entries.Single().EntryId);
             Assert.AreEqual(solo.EntryId, second.Entries.Single().EntryId);
+            Assert.AreEqual(solo.ReplayUrl, second.Entries.Single().ReplayUrl);
             Assert.IsNull(second.NextCursor);
 
             await pilot.LogoutAsync(session);
@@ -109,17 +124,18 @@ namespace YARG.Tests.EditMode
             var second = await pilot.SignInAsync("Player_3", password, true);
             var attempt = Attempt(pilot, "paused", first.Account.AccountId, second.Account.AccountId);
             await pilot.LogoutAsync(second);
-            var error = Assert.ThrowsAsync<ProviderException>(() => pilot.SubmitAsync(attempt, new[] { first, second }));
+            var error = Assert.ThrowsAsync<ProviderException>(() => pilot.SubmitAsync(attempt, new[] { first, second }, publishReplay: true));
             Assert.AreEqual("session_expired", error.Code);
             Assert.AreEqual("participants[1].token", error.Errors.Keys.Single());
             Assert.IsEmpty((await pilot.GetSummaryAsync(first, attempt.SongHash)).Entries);
 
             second = await pilot.SignInAsync("Player_3", password, false);
             Assert.IsEmpty((await pilot.GetSummaryAsync(second, attempt.SongHash)).Entries);
-            var receipt = await pilot.SubmitAsync(attempt, new[] { first, second });
+            var receipt = await pilot.SubmitAsync(attempt, new[] { first, second }, publishReplay: true);
             var result = receipt.Results.Single();
             Assert.AreEqual("credited", result.Outcome);
             Assert.IsNull(result.Slot);
+            Assert.IsNotEmpty(result.Standing.ReplayUrl);
             foreach (var session in new[] { first, second })
             {
                 var page = await pilot.GetSummaryAsync(session, attempt.SongHash);

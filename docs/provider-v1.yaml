@@ -158,7 +158,7 @@ paths:
         YARL checks the chart digest against the release manifest before decoding.
         Optional songMetadata supplies display labels only. It can vary on retry.
         Retries keep the same key, ordered account IDs and guest slots,
-        replay bytes and scoring chart bytes.
+        publishing permission, replay bytes and scoring chart bytes.
         Session tokens may change and must never be logged or stored with the
         submission. In YARL, a credited or rejected decision binds the
         replay bytes to one key. Reusing the bytes with
@@ -348,6 +348,7 @@ components:
             supportsLeaderboardRead: { type: boolean }
             supportsAccounts: { type: boolean }
             supportsReplayUpload: { type: boolean }
+            supportsReplayPublishing: { type: boolean, default: false }
             supportsAccountRegistration: { type: boolean }
           if:
             anyOf:
@@ -416,6 +417,10 @@ components:
         properties:
           accountId: { $ref: '#/components/schemas/Name' }
           token: { type: string, minLength: 1, writeOnly: true }
+          publishReplay:
+            type: boolean
+            default: false
+            description: Allow public downloads only if every participant opts in and no guests are present.
     GameMode:
       type: string
       enum: [FiveFretGuitar, SixFretGuitar, FourLaneDrums, FiveLaneDrums, EliteDrums,

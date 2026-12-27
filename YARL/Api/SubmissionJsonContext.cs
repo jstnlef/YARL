@@ -16,6 +16,7 @@ internal sealed class Participant
 {
     public required string AccountId { get; init; }
     public required string Token { get; init; }
+    public bool PublishReplay { get; init; }
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

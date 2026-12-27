@@ -57,7 +57,8 @@ internal sealed record StandingResponse(string EntryId, string SongHash, int Ran
             standing.Slots.Select(s => new SlotResponse(s.Part.Mode.ToString(), s.Part.Instrument.ToString(),
                 s.Part.Difficulty.ToString(), s.Part.VocalSelection?.ToString(),
                 s.AccountId is { } id ? players[id] : null)).ToArray(),
-            standing.Board.Solo.HasValue ? ProviderInfoResponse.PilotPreset : null);
+            standing.Board.Solo.HasValue ? ProviderInfoResponse.PilotPreset : null,
+            standing.HasReplay ? $"leaderboards/replays/{standing.EntryId}" : null);
 }
 
 internal sealed record SlotResponse(string GameMode, string Instrument, string Difficulty,

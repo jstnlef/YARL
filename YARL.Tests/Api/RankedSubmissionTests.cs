@@ -80,6 +80,50 @@ public sealed partial class ReplayVerificationTests
         return data;
     }
 
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, null, false)]
+    public async Task PublishingRequiresEveryParticipant(bool aliceOptIn, bool? bobOptIn, bool expected)
+    {
+        var song = CreateSong();
+        var bytes = CreateReplay(song, 2, false);
+        using var ranked = RankedProvider();
+        using var server = ranked.WithWebHostBuilder(builder =>
+            builder.UseSetting("Leaderboards:Provider:Capabilities:SupportsLeaderboardRead", "true"));
+        using var client = server.CreateClient();
+        var accounts = server.Services.GetRequiredService<AccountStore>();
+        var alice = accounts.Register("Alice", Guid.NewGuid().ToString())!;
+        var bob = accounts.Register("Bob", Guid.NewGuid().ToString())!;
+        var key = Guid.NewGuid();
+        byte[] Participants(bool first, bool? second) => JsonSerializer.SerializeToUtf8Bytes(new object?[]
+        {
+            new { accountId = alice.Account.AccountId, token = alice.Token, publishReplay = first },
+            second == null ? null : new { accountId = bob.Account.AccountId, token = bob.Token, publishReplay = second }
+        });
+
+        var claims = Participants(aliceOptIn, bobOptIn);
+        var data = await Receipt(await Submit(client, key, bytes, claims), "credited");
+        var entry = data.GetProperty("results")[0].GetProperty("standing");
+        Assert.Equal(expected, entry.TryGetProperty("replayUrl", out var link));
+        var path = $"leaderboards/replays/{entry.GetProperty("entryId").GetString()}";
+        if (expected)
+        {
+            Assert.Equal(path, link.GetString());
+            Assert.Equal(bytes, await client.GetByteArrayAsync(path, _token));
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path, _token)).StatusCode);
+        }
+        if (bobOptIn != null)
+        {
+            await AssertProblem(await Submit(client, key, bytes, Participants(!expected, !expected)),
+                HttpStatusCode.Conflict, "idempotency_conflict");
+        }
+    }
+
     [Fact]
     public async Task RankedBandRetryAuthenticatesEverySlotAndRestoresOriginalDecision()
     {

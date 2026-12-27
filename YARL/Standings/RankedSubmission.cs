@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+using YARL.Provider;
 using YARL.Verification;
 
 namespace YARL.Standings;
@@ -12,7 +14,8 @@ internal enum SubmissionError
 
 internal union SubmissionOutcome(SubmissionDecision, SubmissionError, RejectionReason, VerificationFailure);
 
-internal sealed class RankedSubmission(StandingsStore standings, VerificationWorker verifier)
+internal sealed class RankedSubmission(StandingsStore standings, VerificationWorker verifier,
+    IOptions<ProviderMetadataOptions> provider)
 {
     // Only the trusted pilot calls this. Live completion and consent cannot be inferred from a replay.
     public async Task<SubmissionOutcome> Evaluate(SubmissionIdentity request, string path, CancellationToken token)
@@ -31,7 +34,7 @@ internal sealed class RankedSubmission(StandingsStore standings, VerificationWor
             {
                 RejectionReason reason => reason,
                 VerificationFailure failure => failure,
-                PerformanceAssessment assessment => Decide(request, assessment)
+                PerformanceAssessment assessment => Decide(request, assessment, path)
             };
         }
         catch (ReplayReuseException)
@@ -45,7 +48,7 @@ internal sealed class RankedSubmission(StandingsStore standings, VerificationWor
         }
     }
 
-    private SubmissionOutcome Decide(SubmissionIdentity request, PerformanceAssessment assessment)
+    private SubmissionOutcome Decide(SubmissionIdentity request, PerformanceAssessment assessment, string path)
     {
         if (assessment.CatalogManifestSha256 == null)
         {
@@ -62,6 +65,9 @@ internal sealed class RankedSubmission(StandingsStore standings, VerificationWor
                 ? VerificationFailure.ReferenceFailed
                 : SubmissionError.EligibilityUnresolved;
         }
-        return standings.Record(request, assessment);
+        var replay = request.PublishReplay && provider.Value.Capabilities.SupportsReplayPublishing &&
+                     assessment.ReplayEligibility.Status == EligibilityStatus.Eligible
+            ? File.ReadAllBytes(path) : null;
+        return standings.Record(request, assessment, replay);
     }
 }

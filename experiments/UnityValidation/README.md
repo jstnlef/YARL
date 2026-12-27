@@ -32,7 +32,7 @@ python3 -B providers.py "$YARL_UNITY_OUTPUT/server/YARL" "$YARL_UNITY_OUTPUT" \
   /Applications/Unity/Hub/Editor/6000.3.5f2/Unity.app/Contents/MacOS/Unity "$project"
 ```
 
-The driver starts two providers on ephemeral loopback ports. The Unity client registers a disposable account and submits solo and band guitar recordings to YARL. It checks a guest slot, an excessive-pause rejection, a retry after signing back in and a duplicate under a new key. A separate band test revokes one of two linked sessions and checks that neither player receives credit until that participant signs back in. The tests compare credited entries with public and personal standings.
+The driver starts two providers on ephemeral loopback ports. The Unity client registers a disposable account and submits solo and band guitar recordings to YARL. It checks a guest slot, an excessive-pause rejection, a retry after signing back in and a duplicate under a new key. A separate band test revokes one of two linked sessions and checks that neither player receives credit until that participant signs back in. The tests compare credited entries with public and personal standings. The client downloads the published solo best from YARL, verifies its song and compares the recording byte for byte with the Unity original. The guest band stays private.
 
 The second provider serves the keyboard and vocal chart under a URL prefix. YARL has no catalog entry for that chart. The same recording earns 2,860 raw band points and 360 solo Pro Keys points on a separate preset. This checks that the client accepts the provider’s decisions without applying the pilot’s rules locally.
 

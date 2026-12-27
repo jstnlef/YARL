@@ -6,10 +6,12 @@ YARL is a proposed leaderboard pilot for [YARG](https://github.com/YARC-Official
 
 Each submission includes the replay and the complete scoring chart for one song. YARL checks the chart against the digest in the release manifest, then uses [YARG.Core](https://github.com/YARC-Official/YARG.Core) to play back the recorded inputs. It compares each player's points and shared bonuses with the replay. Checking each player matters because two scoring errors can cancel out in the band total.
 
-The server keeps the manifest and discards both uploaded files after the request. In ranked mode, YARL authenticates each linked account, checks the performance against the pilot rules and records the decision in SQLite. Each board shows one best result per competitor. Retrying a submission returns the original decision, even if the standings have changed since then.
+In ranked mode, YARL authenticates each linked account, checks the performance against the pilot rules and records the decision in SQLite. Each board shows one best result per competitor. Retrying a submission returns the original decision, even if the standings have changed since then.
 
 - **Solo** players compete on points for the same song, gameplay mode, chart part and difficulty. For example, playing a guitar chart on keys puts the score on a separate board from playing it on guitar.
 - **Bands** share one board per song. YARL compares the band's total with an Expert bot performance using the same parts. Repeated instruments and guests count toward both totals. Only linked players receive credit.
+
+Players can opt in to [public replay downloads](docs/provider-api.md#replay-downloads). YARL keeps a recording only while it holds the competitor’s best score. Everyone in a band must have a linked account and opt in. YARL discards the scoring chart after the request.
 
 A band in the [Unity tests](experiments/UnityValidation/README.md) scored 1,660 points on Hard Keys, Expert Pro Keys and Medium harmonies. The Expert reference scored 2,860, giving the band **58.04%**. A band can beat the reference, so the percentage has no upper cap.
 

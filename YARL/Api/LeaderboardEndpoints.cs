@@ -23,6 +23,7 @@ internal sealed class LeaderboardEndpoints(StandingsStore standings, AccountStor
 
     public void Map(RouteGroupBuilder group)
     {
+        group.MapGet("/replays/{entryId:long}", Download);
         group.MapGet("/song/{songHash}/solo", Solo);
         if (_capabilities.SupportsBand)
         {
@@ -32,6 +33,15 @@ internal sealed class LeaderboardEndpoints(StandingsStore standings, AccountStor
         {
             group.MapGet("/me/summary", Summary);
         }
+    }
+
+    private IResult Download(HttpRequest request, long entryId)
+    {
+        request.HttpContext.Response.Headers.CacheControl = "no-store";
+        request.HttpContext.Response.Headers.XContentTypeOptions = "nosniff";
+        var replay = standings.ReadReplay(entryId, _capabilities.SupportsBand, song => catalog.Describe(song) != null);
+        return replay == null ? ApiProblems.Error(404, "replay_not_found") :
+            TypedResults.Bytes(replay, "application/octet-stream");
     }
 
     private IResult Solo(HttpRequest request, string songHash)

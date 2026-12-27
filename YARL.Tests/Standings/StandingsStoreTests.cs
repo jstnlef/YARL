@@ -47,6 +47,52 @@ public sealed class StandingsStoreTests : IDisposable
             true, score, score, bonus, expert, players, new(EligibilityStatus.Eligible, []));
     }
 
+    private static SubmissionIdentity Public(byte[] recording, params string?[] accounts) =>
+        new(Guid.NewGuid(), SHA256.HashData(recording), new byte[32], [.. accounts]) { PublishReplay = true };
+
+    [Fact]
+    public void OnlyTheCurrentConsentingBestIsDownloadable()
+    {
+        byte[] bytes = [1, 2, 3];
+        var first = Public(bytes, "Alice");
+        var score = _store.Record(first, Assessment(300), bytes);
+        var id = score.SubmissionId;
+        Assert.True(score.Standing!.HasReplay);
+        Assert.Equal(bytes, new StandingsStore(_path).ReadReplay(id, false, song => song == Song));
+        Assert.Null(_store.ReadReplay(id, true, _ => false));
+        var tied = _store.Record(Public([4], "Alice"), Assessment(300), [4]);
+        Assert.Equal(id, tied.Standing!.EntryId);
+        Assert.Null(_store.ReadReplay(tied.SubmissionId, true, _ => true));
+        Assert.True(Assert.Single(_store.ReadSummary(new("Alice", null, true)).Entries).HasReplay);
+
+        var replacement = _store.Record(Public([5], "Alice"), Assessment(400), [5]);
+        Assert.Null(_store.ReadReplay(id, true, _ => true));
+        Assert.True(replacement.Standing!.HasReplay);
+        var latest = _store.Record(Request("Alice"), Assessment(500));
+        Assert.False(latest.Standing!.HasReplay);
+        Assert.Null(_store.ReadReplay(replacement.SubmissionId, true, _ => true));
+        Assert.False(_store.Record(first, Assessment(300), bytes).Standing!.HasReplay);
+        Assert.False(Assert.Single(_store.ReadBoard(Solo).Entries).HasReplay);
+        Assert.Null(_store.ReadReplay(id, true, _ => true));
+
+        var lower = _store.Record(Public([6], "Alice"), Assessment(450), [6]);
+        Assert.False(lower.Standing!.HasReplay);
+        Assert.Null(_store.ReadReplay(lower.SubmissionId, true, _ => true));
+    }
+
+    [Fact]
+    public void PublicationUsesNormalizedBandPointsAndNeverAcceptsGuestOrSubstitutedBytes()
+    {
+        var best = _store.Record(Public([1], "Alice", "Bob"), Assessment(100, 200, 2), [1]);
+        var lower = _store.Record(Public([2], "Bob", "Alice"), Assessment(200, 500, 2), [2]);
+        Assert.False(lower.PersonalBest);
+        Assert.Null(_store.ReadReplay(best.SubmissionId, false, _ => true));
+        Assert.Equal(new byte[] { 1 }, _store.ReadReplay(best.SubmissionId, true, _ => true));
+        Assert.Null(_store.ReadReplay(lower.SubmissionId, true, _ => true));
+        Assert.Throws<ArgumentException>(() => _store.Record(Public([3], "Alice", null), Assessment(100, 100, 2), [3]));
+        Assert.Throws<ArgumentException>(() => _store.Record(Public([4], "Alice"), Assessment(100), [5]));
+    }
+
     [Fact]
     public void FirstBestWinsTiesAndOldReceiptsSurviveRestart()
     {
@@ -150,8 +196,9 @@ public sealed class StandingsStoreTests : IDisposable
         var guitar = _store.Record(Request("Alice"), Assessment(300));
         _store.Record(Request("Alice"), Assessment(400, first: vocal));
         var guitars = _store.Record(Request("Alice", "Bob"), Assessment(100, 200, 2));
-        var mixed = Request("Bob", "Alice");
-        var previousBest = _store.Record(mixed, Assessment(200, 200, 2, first: vocal));
+        var mixed = Public([9], "Bob", "Alice");
+        var previousBest = _store.Record(mixed, Assessment(200, 200, 2, first: vocal), [9]);
+        Assert.True(previousBest.Standing!.HasReplay);
         var other = Request("Carol", null);
         Assert.Equal(2, _store.Record(other, Assessment(150, 200, 2)).Standing!.Rank);
 
@@ -182,6 +229,8 @@ public sealed class StandingsStoreTests : IDisposable
         Assert.True(current.PersonalBest);
         Assert.Equal(1, current.Standing!.Rank);
         Assert.Equal(previousBest.SubmissionId, reopened.Find(mixed)!.Standing!.EntryId);
+        Assert.False(reopened.Find(mixed)!.Standing!.HasReplay);
+        Assert.Null(reopened.ReadReplay(previousBest.SubmissionId, true, _ => true));
         Assert.Equal(2, reopened.Find(other)!.Standing!.Rank);
         Assert.Throws<ReplayReuseException>(() => reopened.Find(new SubmissionIdentity(Guid.NewGuid(),
             Convert.FromHexString(mixed.ReplaySha256), new byte[32], mixed.Accounts)));

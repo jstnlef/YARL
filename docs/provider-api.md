@@ -61,7 +61,11 @@ YARL shows one best per [competitor](../GLOSSARY.md#crediting-a-score) and alway
 
 A standing may include a public `replayUrl` such as `file/replay/solo-1.replay`. It belongs to that entry, which may be an earlier personal best. Offer a download only when the player requests it and the path is valid. Resolve it under the configured provider base URL, preserving any prefix. The [example request](../experiments/ProviderClient/ReplayRequest.cs) accepts only relative paths with simple segments. Use a separate client without credentials, cookies or redirects.
 
-A successful GET returns the original replay bytes as `application/octet-stream`. Enforce the replay size limit while reading and validate the recording before opening it. A missing or invalid link, failed download or unsupported replay leaves the standing visible. Providers should obtain consent before publishing a recording. YARL discards uploads and omits this field.
+A successful GET returns the original replay bytes as `application/octet-stream`. Enforce the replay size limit while reading and validate the recording before opening it. A missing or invalid link, failed download or unsupported replay leaves the standing visible. Download availability is live. An earlier receipt or board page may describe a score whose recording has since been removed.
+
+**Publishing is optional and off by default.** A provider can advertise `supportsReplayPublishing: true`. Only then may a client include `publishReplay: true` in each linked participant’s claim. Ask separately from submitting a score. Public files include the original player names, settings and inputs. Every player must opt in for that provider before play. Missing consent or a guest keeps the entire replay private, even if the provider awards individual credit. Never add permission to a queued attempt.
+
+YARL advertises publishing when both reads and ranked uploads are enabled. It stores the original bytes of consenting personal bests in SQLite. A tie preserves the first best. A better score replaces its download even if the new performance is private. Retirement removes the recording. Inactive songs and disabled band boards cannot serve downloads. A retry returns the original decision and cannot restore a removed file. Turning sharing off cancels queued public submissions and leaves private attempts intact. It cannot withdraw a published recording or recall copies that players have downloaded.
 
 ### Pagination
 
@@ -103,7 +107,7 @@ Solo play sends a one-element array. For Alice, a guest and Bob in replay slot o
 ]
 ```
 
-YARL checks up to 32 slots in one request. Keep the UTF-8 participants part within 16 KiB. Send only `accountId` and `token` for a linked slot. A missing field or duplicate JSON property returns `invalid_form`. All-guest rosters, duplicate accounts, a token belonging to a different account or a band on a solo-only provider return `invalid_claims`.
+YARL checks up to 32 slots in one request. Keep the UTF-8 participants part within 16 KiB. Each linked slot requires `accountId` and `token`. The optional [publishing permission](#replay-downloads) defaults to false. A missing field or duplicate JSON property returns `invalid_form`. All-guest rosters, duplicate accounts, a token belonging to a different account or a band on a solo-only provider return `invalid_claims`.
 
 The provider checks each token against its account and requires exactly one entry per replay slot. Guests may repeat. The client is responsible for consent. The pilot cannot verify consent from the replay or tokens. YARL awards only band credit for a multiplayer performance. Other providers can return several [results](#decisions-and-retries).
 
@@ -141,7 +145,7 @@ YARL looks up that checksum in the [release manifest](official-catalog.md). The 
 
 If Bob's session expires, the provider returns HTTP 401 with `code: session_expired`. The `errors` object identifies each affected slot by its zero-based position, for example `{"participants[2].token": ["session_expired"]}`. Hold the entire attempt until Bob signs in again. Retry with his new token in the same position. Never drop a linked participant, replace one with a guest or switch accounts. Stop on revoked consent.
 
-YARL authenticates every linked account on each retry. Reuse the original submission key. Changing the replay bytes, scoring chart bytes or ordered account IDs (including guest positions) under that key returns `idempotency_conflict`. Renewed tokens, multipart boundaries, song metadata and optional game version diagnostics can change. YARL stores the original `gameVersion` for diagnostics and never uses it to decide eligibility.
+YARL authenticates every linked account on each retry. Reuse the original submission key. Changing the replay bytes, scoring chart bytes, unanimous publishing permission or ordered account IDs (including guest positions) under that key returns `idempotency_conflict`. Renewed tokens, multipart boundaries, song metadata and optional game version diagnostics can change. YARL stores the original `gameVersion` for diagnostics and never uses it to decide eligibility.
 
 An identical retry returns its original decision. A provider can report `submission_in_progress` for a concurrent retry. Once YARL credits or rejects a recording, submitting identical bytes under another key returns HTTP 409 `replay_already_submitted` across all accounts.
 
