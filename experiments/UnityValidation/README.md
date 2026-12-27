@@ -32,9 +32,11 @@ python3 -B providers.py "$YARL_UNITY_OUTPUT/server/YARL" "$YARL_UNITY_OUTPUT" \
   /Applications/Unity/Hub/Editor/6000.3.5f2/Unity.app/Contents/MacOS/Unity "$project"
 ```
 
-The driver starts two providers on ephemeral loopback ports. It seeds YARL through the ranked API with a disposable account and the solo and band guitar recordings. The second provider serves the keyboard and vocal chart under a URL prefix. YARL has no catalog entry for that chart. The same recording earns 2,860 raw band points and 360 solo Pro Keys points on a separate preset. This checks that the client accepts the provider’s decisions without applying the pilot’s rules locally.
+The driver starts two providers on ephemeral loopback ports. The Unity client registers a disposable account and submits solo and band guitar recordings to YARL. It checks a guest slot, an excessive-pause rejection, a retry after signing back in and a duplicate under a new key. A separate band test revokes one of two linked sessions and checks that neither player receives credit until that participant signs back in. The tests compare credited entries with public and personal standings.
 
-The tests use the Unity client for discovery, authentication, public and personal standings, and replay downloads. A redirect must leave the other provider and the local replay usable. The driver writes `providers.xml` and `providers.log` under `YARL_UNITY_OUTPUT`. The servers and temporary database last only for the run. This check uses the client API directly and does not drive Unity menus or test a shipped game build.
+The second provider serves the keyboard and vocal chart under a URL prefix. YARL has no catalog entry for that chart. The same recording earns 2,860 raw band points and 360 solo Pro Keys points on a separate preset. This checks that the client accepts the provider’s decisions without applying the pilot’s rules locally.
+
+The client also downloads a replay from the second provider. A redirect must leave the other provider and the local replay usable. The driver writes `providers.xml` and `providers.log` under `YARL_UNITY_OUTPUT`. The servers and temporary database last only for the run. This check uses the client API directly and does not drive Unity menus or test a shipped game build.
 
 ## Coverage and limits
 

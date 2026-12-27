@@ -4,37 +4,14 @@ import json
 import os
 from pathlib import Path
 import re
-import secrets
 import subprocess
 import sys
 import tempfile
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
-import urllib.request
-import uuid
 import xml.etree.ElementTree as ET
 
 from verify import HERE, POLICY, native_server
-
-
-def seed(url, recordings, password):
-    credentials = json.dumps(dict(username="Player_1", password=password)).encode()
-    request = urllib.request.Request(url + "/user/register", credentials, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=10) as response:
-        session = json.load(response)["data"]
-    player = dict(accountId=session["account"]["accountId"], token=session["token"])
-    for case, roster in [("solo", [player]), ("band", [player, None])]:
-        folder = recordings / case
-        replay, = folder.glob("*.replay")
-        response = subprocess.check_output([
-            "curl", "-fsS", "--max-time", "45", "-H", f"Idempotency-Key: {uuid.uuid4()}",
-            "-F", "participants=<-;type=application/json",
-            "-F", f"scoringChart=@{folder / 'scoring.bin'};type=application/octet-stream",
-            "-F", f"replayFile=@{replay};type=application/octet-stream", url + "/submissions"
-        ], input=json.dumps(roster).encode())
-        result, = json.loads(response)["data"]["results"]
-        if result["outcome"] != "credited":
-            raise RuntimeError(f"Pilot did not credit {case}: {result.get('reasons')}")
 
 
 class Community(BaseHTTPRequestHandler):
@@ -126,11 +103,8 @@ def main(executable, recordings, unity, project):
         options = {"Leaderboards__Provider__Capabilities__Supports" + flag: "true" for flag in flags}
         with native_server(executable, temp, release, Leaderboards__StandingsDatabase=str(temp / "scores.sqlite"),
                            **options) as pilot:
-            password = secrets.token_hex(16)
-            seed(pilot, recordings, password)
             env = dict(os.environ, YARL_UNITY_OUTPUT=str(recordings), YARL_PILOT=pilot,
-                       YARL_COMMUNITY=f"http://127.0.0.1:{community.server_port}/community/",
-                       YARL_TEST_PASSWORD=password)
+                       YARL_COMMUNITY=f"http://127.0.0.1:{community.server_port}/community/")
             results = recordings / "providers.xml"
             if results.exists():
                 results.unlink()
@@ -142,7 +116,7 @@ def main(executable, recordings, unity, project):
                                 "-logFile", recordings / "providers.log", "-offline",
                                 "-persistent-data-path", temp / "game"], env=env, check=True, timeout=300)
                 tests = ET.parse(results).findall(".//test-case")
-                if len(tests) != 3 or any(test.get("result") != "Passed" for test in tests):
+                if len(tests) != 4 or any(test.get("result") != "Passed" for test in tests):
                     raise RuntimeError("Expected the Unity provider tests to run and pass")
                 print(f"Unity provider tests passed: {len(tests)}")
             finally:
