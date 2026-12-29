@@ -27,5 +27,6 @@ A band in the [Unity tests](experiments/UnityValidation/README.md) scored 1,660 
 | --- | --- |
 | Connecting a client | [Provider API v1](docs/provider-api.md) · [OpenAPI schema](docs/provider-v1.yaml) |
 | Scoring, guests and offline play | [Pilot rules](docs/ranked-replay-eligibility.md) · [Glossary](GLOSSARY.md) |
+| Suspected cheating and disputed scores | [Score integrity and moderation proposal](docs/score-integrity.md) |
 | Comparing releases | [Chart catalog](docs/official-catalog.md) · [Version policy](docs/versioning.md) · [BTrack audit](docs/btrack-audit.md) |
 | Test results and limitations | [Scoring study](docs/phase-0.md) · [Unity replays](experiments/UnityValidation/README.md) · [Standings benchmarks](experiments/Standings/README.md) |

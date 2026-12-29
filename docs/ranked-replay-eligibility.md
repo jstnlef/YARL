@@ -12,6 +12,8 @@ A score can reproduce perfectly and still be unsuitable for a leaderboard. The p
 
 The [ranked test mode](local-pilot.md#test-ranked-submissions) assumes live completion and consent. Public credit would require a team decision about which client claims to trust. The pilot uses standard replays. The [deferred recorder design](history/ranked-session-recording.md) could preserve more of an honest client's history, but could still contain false claims.
 
+The [score integrity and moderation proposal](score-integrity.md) covers suspected input reuse, disputed ownership and what to do when a score reproduces but its legitimacy is in question.
+
 ## Comparability
 
 The pilot uses the Default preset at normal speed with gameplay modifiers, bots and replay assistance off. It accepts ordinary pauses within YARG's rewind allowance, fixed calibration and either initial No Fail setting. A saved setting cannot prove it remained fixed throughout the song.
