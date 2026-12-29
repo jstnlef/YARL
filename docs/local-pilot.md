@@ -4,7 +4,7 @@ Use a disposable directory, synthetic accounts and trusted files. Bind to loopba
 
 ## Build the service
 
-Start in the YARL repository root with the .NET 11 SDK, native build tools, Python 3 and a compatible YARG.Core checkout at `../YARG.Core`. Use the same Core revision as YARG’s submodule, currently `9d971e15b7ebfd8a6e72ab10062f3894c6bf84a0`. For a different checkout, add `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` to both .NET commands.
+Start in the YARL repository root with the .NET 11 SDK, native build tools, Python 3 and a compatible YARG.Core checkout at `../YARG.Core`. Use the same Core revision as YARG’s submodule, currently `6bc7c19b54083baf91090989ef20db0283b2b002`. For a different checkout, add `-p:CoreProject=/absolute/path/to/YARG.Core.csproj` to both .NET commands.
 
 ```sh
 pilot=$(mktemp -d)
